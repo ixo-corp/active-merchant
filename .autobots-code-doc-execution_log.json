@@ -1,0 +1,40 @@
+{
+  "files": {
+    "CHANGELOG": {
+      "status": "completed",
+      "hash_before": "543623c2e058",
+      "hash_after": "2a064fffe0b6",
+      "lines_before": 4510,
+      "lines_after": 4518,
+      "lines_added": 8,
+      "chunks": 8,
+      "repaired_comment_lines": [],
+      "chunk_token_budget_used": 11000,
+      "complexity": "Low",
+      "ai_modifiable": true,
+      "ai_modifiable_reason": "original lines 1-514: Plain-text changelog with no executable code, classes, methods, or dependencies; entirely '* Gateway: Description [handle] #PR' bullet lines. No crypto, PCI, state machine, or integration-boundary code present to modify. original lines 515-1051: Plain-text CHANGELOG with '== Version X.Y.Z ==' headers and 'Gateway: Description [handle] #PR' bullet lines; no executable code, branches, or dependencies. Appending entries is mechanical and safe. original lines 1052-1653: Plain-text CHANGELOG with version headers ('== Version 1.120.0') and flat bullet entries only; no executable code, no crypto/token operations, no branching logic. Appending or editing release notes has no runtime impact. original lines 1654-2269: Pure release-history/changelog text ('== Version X.Y.Z' headers with bullet entries); no executable code, no branches, no dependencies, no hard-blocker patterns. Data-carrier/documentation content. original lines 2270-2966: Plain-text CHANGELOG release-history markup \u2014 bullet lists of 'Gateway: Description [handle]' entries, no executable code, no branching, crypto, or DI. Gateway names and security fixes are mentioned descriptively only; no hard-blocker operation is performed in this file. original lines 2967-3755: Plain changelog/release-notes text; no executable code, declarations, dependencies, or security operations present. original lines 3756-4348: Pure CHANGELOG documentation text \u2014 version headers and bullet lists only, no code declarations, branches, crypto, or dependencies. Safe to extend; no hard-blocker pattern present. original lines 4349-4510: Plain-text CHANGELOG prose with no executable code, declarations, or control flow; references gateway names as text only. No hard-blocker pattern present. Documented in 8 sections. Each section was documented without seeing the others \u2014 worth checking the documentation reads coherently across the section boundaries.",
+      "needs_human_review": true,
+      "analysis_degraded": false,
+      "analysis_degraded_reason": "",
+      "analysis_tool_calls": 0,
+      "analysis_reads_failed": 0,
+      "secret_scan_run": true,
+      "secret_scan_passed": true,
+      "secret_scan_findings": [],
+      "timestamp": "2026-12-08T12:05:49.616234+00:00"
+    }
+  },
+  "last_updated": "2026-12-08T12:05:49.647551+00:00",
+  "run_count": 1,
+  "scope": {
+    "sub_app_path": "."
+  },
+  "cost_ledger": {
+    "total_cost_usd": 5.935044,
+    "soft_warned": false,
+    "chunks": 1,
+    "prior_runs_usd": 0.0,
+    "issue": "MOD-1337",
+    "run_started_at": "2026-12-08T11:42:19+00:00"
+  }
+}
