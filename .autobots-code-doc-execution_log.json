@@ -68,15 +68,38 @@
       "secret_scan_passed": true,
       "secret_scan_findings": [],
       "timestamp": "2026-12-08T12:10:26.370538+00:00"
+    },
+    "test/fixtures.yml": {
+      "status": "completed",
+      "hash_before": "12ee09001fb7",
+      "hash_after": "125966160aea",
+      "lines_before": 1694,
+      "lines_after": 1707,
+      "lines_added": 13,
+      "chunks": 2,
+      "repaired_comment_lines": [],
+      "chunk_token_budget_used": 11000,
+      "complexity": "Low",
+      "ai_modifiable": true,
+      "ai_modifiable_reason": "original lines 1-1602: Pure declarative YAML data fixture \u2014 flat top-level map of placeholder test credentials with no executable code, no classes, methods, or branching. Embedded PEM blocks (e.g. clearhaus private_key, paypal_certificate) are inert test-only data literals, not cryptographic operations performed by this file. Qualifies as the data-carrier carve-out; no hard-blocker pattern present. original lines 1603-1694: Pure declarative YAML test fixture \u2014 a flat map of gateway-keyed credential sets (login/password, api_key, tokens). No executable code, no branching, no crypto operations performed; the PEM fragment and tokens are inert string literals, not operations. Data-carrier carve-out applies. Documented in 2 sections. Each section was documented without seeing the others \u2014 worth checking the documentation reads coherently across the section boundaries.",
+      "needs_human_review": true,
+      "analysis_degraded": false,
+      "analysis_degraded_reason": "",
+      "analysis_tool_calls": 5,
+      "analysis_reads_failed": 0,
+      "secret_scan_run": true,
+      "secret_scan_passed": true,
+      "secret_scan_findings": [],
+      "timestamp": "2026-12-08T12:17:09.699000+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:10:26.386171+00:00",
+  "last_updated": "2026-12-08T12:17:09.730252+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
   },
   "cost_ledger": {
-    "total_cost_usd": 6.891757,
+    "total_cost_usd": 8.444727,
     "soft_warned": false,
     "chunks": 1,
     "prior_runs_usd": 0.0,
