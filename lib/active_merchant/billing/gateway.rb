@@ -52,6 +52,19 @@ module ActiveMerchant # :nodoc:
     #
     # See the {ActiveMerchant Guide to Contributing}[https://github.com/activemerchant/active_merchant/wiki/Contributing]
     #
+    # Abstract base class every concrete payment gateway integration subclasses. It documents the
+    # standard transaction API contract and implements only shared infrastructure (self-registration,
+    # money/amount normalization, validation and data-shaping helpers); provider-specific logic lives
+    # in the subclasses.
+    # Layer: Business Logic / Payment Gateway Base
+    # Dependencies: PostsData (HTTP transport — lib/active_merchant/posts_data.rb),
+    #   CreditCardFormatting (lib/active_merchant/billing/credit_card_formatting.rb),
+    #   Versionable (lib/active_merchant/versionable.rb), Base (billing/base.rb for test/live mode),
+    #   Response/MultiResponse (billing/response.rb), ActiveMerchant::Country, ActiveMerchant::VERSION
+    # State: Reads/writes class-level @@implementations (subclass registry) and @@ua (memoized
+    #   user-agent); per-instance @options set at construction.
+    # Complexity: Medium
+    # AI-Modifiable: Yes
     class Gateway
       include PostsData
       include CreditCardFormatting
@@ -103,11 +116,19 @@ module ActiveMerchant # :nodoc:
       cattr_reader :implementations
       @@implementations = []
 
+      # Registers every subclass in the class-level @@implementations registry when it is defined.
+      # State: WRITES @@implementations
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def self.inherited(subclass)
         super
         @@implementations << subclass
       end
 
+      # Returns a random 32-character hex string suitable for a unique transaction identifier.
+      # Dependencies: SecureRandom
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def generate_unique_id
         SecureRandom.hex(16)
       end
@@ -147,15 +168,28 @@ module ActiveMerchant # :nodoc:
       attr_reader :options
 
       # Use this method to check if your gateway of interest supports a credit card of some type
+      # Returns true when card_type (coerced to a symbol) is in supported_cardtypes.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def self.supports?(card_type)
         supported_cardtypes.include?(card_type.to_sym)
       end
 
+      # Returns the downcased brand string of the source, using #brand when available and
+      # falling back to #type.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def self.card_brand(source)
         result = source.respond_to?(:brand) ? source.brand : source.type
         result.to_s.downcase
       end
 
+      # Sets the supported country codes for the gateway, validating each against the country list.
+      # Dependencies: ActiveMerchant::Country
+      # State: WRITES @supported_countries (class instance variable)
+      # Raises ActiveMerchant::InvalidCountryCodeError when a code has no matching country.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def self.supported_countries=(country_codes)
         country_codes.each do |country_code|
           raise ActiveMerchant::InvalidCountryCodeError, "No country could be found for the country #{country_code}" unless ActiveMerchant::Country.find(country_code)
@@ -163,14 +197,25 @@ module ActiveMerchant # :nodoc:
         @supported_countries = country_codes.dup
       end
 
+      # Returns the gateway's supported country codes, memoizing a copy inherited from the
+      # superclass (or an empty array) on first access.
+      # State: READS/WRITES @supported_countries
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def self.supported_countries
         @supported_countries ||= (self.superclass.supported_countries || [])
       end
 
+      # Instance accessor for the class-level supported country codes.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def supported_countries
         self.class.supported_countries
       end
 
+      # Instance accessor delegating to the class-level card_brand lookup.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def card_brand(source)
         self.class.card_brand(source)
       end
@@ -179,40 +224,67 @@ module ActiveMerchant # :nodoc:
       #
       # See the documentation for the gateway you will be using to make sure there are no other
       # required options.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def initialize(options = {})
         @options = options
       end
 
       # Are we running in test mode?
+      # Returns the :test option when present, otherwise the global Base.test? flag.
+      # Dependencies: Base
+      # State: READS @options[:test]
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def test?
         (@options.has_key?(:test) ? @options[:test] : Base.test?)
       end
 
       # Does this gateway know how to scrub sensitive information out of HTTP transcripts?
+      # Base implementation returns false; gateways opt in by overriding.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def supports_scrubbing?
         false
       end
 
+      # Removes sensitive data from an HTTP transcript. Base implementation raises; subclasses
+      # that return true from supports_scrubbing? must override this.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def scrub(transcript)
         raise 'This gateway does not support scrubbing.'
       end
 
+      # Whether the gateway supports network tokenization. Base implementation returns false.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def supports_network_tokenization?
         false
       end
 
+      # Copies each of the named fields from options into post when the option value is present.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def add_fields_to_post_if_present(post, options, fields)
         fields.each do |field|
           add_field_to_post_if_present(post, options, field)
         end
       end
 
+      # Copies a single field from options into post only when the option value is truthy.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def add_field_to_post_if_present(post, options, field)
         post[field] = options[field] if options[field]
       end
 
       protected # :nodoc: all
 
+      # Coerces the string tokens 'true'/'false'/''/'null' into their Ruby equivalents
+      # (true, false, nil, nil); returns the value unchanged otherwise.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def normalize(field)
         case field
         when 'true'   then true
@@ -223,6 +295,11 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # Builds and memoizes the JSON User-Agent string reported by the gateway.
+      # Dependencies: ActiveMerchant::VERSION
+      # State: READS/WRITES @@ua (memoized class variable)
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def user_agent
         @@ua ||= JSON.dump({
           bindings_version: ActiveMerchant::VERSION,
@@ -233,6 +310,11 @@ module ActiveMerchant # :nodoc:
         })
       end
 
+      # Validates that the XML parses; when it fails, escapes bare ampersands and returns the
+      # repaired string so the XML becomes well-formed.
+      # Dependencies: REXML
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def strip_invalid_xml_chars(xml)
         begin
           REXML::Document.new(xml)
@@ -245,10 +327,19 @@ module ActiveMerchant # :nodoc:
 
       private # :nodoc: all
 
+      # Derives the gateway's short name from its class name (the portion before "Gateway").
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def name
         self.class.name.scan(/\:\:(\w+)Gateway/).flatten.first
       end
 
+      # Formats a monetary amount according to money_format, returning either a cents string or
+      # a dollars string with two decimals. Passing a Money object (responding to #cents) is
+      # deprecated in favour of integer cents; a String amount raises ArgumentError.
+      # Dependencies: ActiveMerchant.deprecated
+      # Complexity: Medium
+      # AI-Modifiable: Yes
       def amount(money)
         return nil if money.nil?
 
@@ -269,14 +360,25 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # Returns true when the currency is one of the configured zero-decimal currencies.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def non_fractional_currency?(currency)
         self.currencies_without_fractions.include?(currency.to_s)
       end
 
+      # Returns true when the currency is one of the configured three-decimal currencies.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def three_decimal_currency?(currency)
         self.currencies_with_three_decimal_places.include?(currency.to_s)
       end
 
+      # Formats an amount with the correct number of decimal places for the given currency,
+      # adjusting zero-decimal and three-decimal currencies; other currencies return the
+      # default #amount formatting unchanged.
+      # Complexity: Medium
+      # AI-Modifiable: Yes
       def localized_amount(money, currency)
         amount = amount(money)
 
@@ -297,16 +399,26 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # Returns the currency of a Money object, or the gateway's default_currency otherwise.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def currency(money)
         money.respond_to?(:currency) ? money.currency : self.default_currency
       end
 
+      # Returns the first max_size characters of value as a string, or nil when value is nil.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def truncate(value, max_size)
         return nil unless value
 
         value.to_s[0, max_size]
       end
 
+      # Splits a full name into [first_name, last_name], treating the final token as the last
+      # name and the remainder as the first name; returns [nil, nil] for an empty name.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def split_names(full_name)
         names = (full_name || '').split
         return [nil, nil] if names.size == 0
@@ -316,6 +428,11 @@ module ActiveMerchant # :nodoc:
         [first_name, last_name]
       end
 
+      # Normalizes a cardholder name by forcing UTF-8, stripping emoji and emoticons,
+      # transliterating to ASCII, and removing remaining non-word characters.
+      # Dependencies: I18n
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def format_name(str = '')
         return nil unless str.respond_to?(:force_encoding)
 
@@ -326,6 +443,10 @@ module ActiveMerchant # :nodoc:
         I18n.transliterate(str).gsub(/[^\w\s]/, '')
       end
 
+      # Splits a full address into [number, street], taking the first token as the number and
+      # the remainder as the street; returns [nil, nil] for an empty address.
+      # Complexity: Low
+      # AI-Modifiable: Yes
       def split_address(full_address)
         address_parts = (full_address || '').split
         return [nil, nil] if address_parts.size == 0
@@ -335,6 +456,11 @@ module ActiveMerchant # :nodoc:
         [number, street]
       end
 
+      # Enforces required parameters on hash. Each param may be a key (required present) or an
+      # Array of [key, *allowed_values] (required present and one of the allowed values).
+      # Raises ArgumentError when a parameter is missing or has a disallowed value.
+      # Complexity: Medium
+      # AI-Modifiable: Yes
       def requires!(hash, *params)
         params.each do |param|
           if param.is_a?(Array)

@@ -22,15 +22,38 @@
       "secret_scan_passed": true,
       "secret_scan_findings": [],
       "timestamp": "2026-12-08T12:05:49.616234+00:00"
+    },
+    "lib/active_merchant/billing/gateway.rb": {
+      "status": "completed",
+      "hash_before": "8ab32b8d8f7e",
+      "hash_after": "d92060408311",
+      "lines_before": 352,
+      "lines_after": 478,
+      "lines_added": 126,
+      "chunks": 1,
+      "repaired_comment_lines": [],
+      "chunk_token_budget_used": 11000,
+      "complexity": "Medium",
+      "ai_modifiable": true,
+      "ai_modifiable_reason": "Base class of shared utility/config helpers (amount formatting, requires! validation, name/address splitting); no hard blocker present. generate_unique_id calls SecureRandom.hex(16) but that is a library call, not a raw crypto primitive; supports_scrubbing?/scrub are stub contracts, not actual PAN/CVV handling. No currency branching exceeds Medium thresholds; safe to modify. Documented a file type not listed in the instructions (.rb) (e.g. gateway.rb); confirm it should be documented and add a verdict to Appendix A (#501).",
+      "needs_human_review": true,
+      "analysis_degraded": false,
+      "analysis_degraded_reason": "",
+      "analysis_tool_calls": 10,
+      "analysis_reads_failed": 4,
+      "secret_scan_run": true,
+      "secret_scan_passed": true,
+      "secret_scan_findings": [],
+      "timestamp": "2026-12-08T12:07:50.444871+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:05:49.647551+00:00",
+  "last_updated": "2026-12-08T12:07:50.460496+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
   },
   "cost_ledger": {
-    "total_cost_usd": 5.935044,
+    "total_cost_usd": 6.338001,
     "soft_warned": false,
     "chunks": 1,
     "prior_runs_usd": 0.0,
