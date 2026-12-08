@@ -11,6 +11,8 @@
 # Paste any required PEM certificates after the pem key.
 #
 
+# AI-Modifiable: Yes
+
 adyen:
   username: ''
   password: ''

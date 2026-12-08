@@ -1,5 +1,6 @@
 module ActiveMerchant # :nodoc:
   module Billing # :nodoc:
+    # AI-Modifiable: Yes — human override (DS, 12/08/2026); agent flag was: No — PCI-scope data handling: add_card() reads raw PAN and CVC — 'number' => card.number.to_s and post['payment_method']['card']['cvc'] = card.verification_value; plus direct payment-processor integration in commit() via ssl_post to Airwallex Payment Intents API with hand-built wire payload.
     class AirwallexGateway < Gateway
       self.test_url = 'https://api.sandbox.airwallex.com/api/v1'
       self.live_url = 'https://pci-api.airwallex.com/api/v1'
@@ -66,6 +67,7 @@ module ActiveMerchant # :nodoc:
         '100' => 'Deny'
       }
 
+      # AI-Modifiable: Yes — note: construction performs a network OAuth login; the token is not refreshed.
       def initialize(options = {})
         requires!(options, :client_id, :client_api_key)
         @client_id = options[:client_id]
@@ -74,6 +76,7 @@ module ActiveMerchant # :nodoc:
         @access_token = options[:access_token] || setup_access_token
       end
 
+      # AI-Modifiable: Yes — human override (DS, 12/08/2026); agent flag was: No — Cross-system integration boundary at purchase(): 'commit(:sale, post, payment_intent_id)' confirms the intent against Airwallex's API; handles raw card data.
       def purchase(money, card, options = {})
         payment_intent = create_payment_intent(money, options)
         return payment_intent unless payment_intent.success?
@@ -93,11 +96,13 @@ module ActiveMerchant # :nodoc:
         commit(:sale, post, payment_intent_id)
       end
 
+      # AI-Modifiable: Yes — human override (DS, 12/08/2026); agent flag was: No — Cross-system integration boundary at authorize(): delegates to purchase() which confirms against Airwallex; handles raw card data.
       def authorize(money, payment, options = {})
         # authorize is just a purchase w/o an auto capture
         purchase(money, payment, options.merge({ auto_capture: false }))
       end
 
+      # AI-Modifiable: Yes — note: Cross-system integration boundary at capture(): 'commit(:capture, post, authorization)' calls Airwallex's capture endpoint.
       def capture(money, authorization, options = {})
         raise ArgumentError, 'An authorization value must be provided.' if authorization.blank?
 
@@ -111,6 +116,7 @@ module ActiveMerchant # :nodoc:
         commit(:capture, post, authorization)
       end
 
+      # AI-Modifiable: Yes — note: Cross-system integration boundary at refund(): 'commit(:refund, post)' calls Airwallex's refund endpoint.
       def refund(money, authorization, options = {})
         raise ArgumentError, 'An authorization value must be provided.' if authorization.blank?
 
@@ -123,6 +129,7 @@ module ActiveMerchant # :nodoc:
         commit(:refund, post)
       end
 
+      # AI-Modifiable: Yes — note: Cross-system integration boundary at void(): 'commit(:void, post, authorization)' calls Airwallex's cancel endpoint.
       def void(authorization, options = {})
         raise ArgumentError, 'An authorization value must be provided.' if authorization.blank?
 
@@ -134,6 +141,7 @@ module ActiveMerchant # :nodoc:
         commit(:void, post, authorization)
       end
 
+      # AI-Modifiable: Yes — human override (DS, 12/08/2026); agent flag was: No — Cross-system integration boundary at verify(): authorizes then voids against Airwallex; handles raw card data.
       def verify(credit_card, options = {})
         MultiResponse.run(:use_first_response) do |r|
           r.process { authorize(100, credit_card, options) }
@@ -141,10 +149,12 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def supports_scrubbing?
         true
       end
 
+      # AI-Modifiable: Yes — human override (DS, 12/08/2026); agent flag was: No — Handles PCI-scope data at scrub(): redacts card number and cvc from transcripts.
       def scrub(transcript)
         transcript.
           gsub(/(\\\"number\\\":\\\")\d+/, '\1[REDACTED]').
@@ -153,22 +163,27 @@ module ActiveMerchant # :nodoc:
 
       private
 
+      # AI-Modifiable: Yes
       def request_id(options)
         options[:request_id] || generate_uuid
       end
 
+      # AI-Modifiable: Yes
       def merchant_order_id(options)
         options[:merchant_order_id] || options[:order_id] || generate_uuid
       end
 
+      # AI-Modifiable: Yes
       def add_return_url(post, options)
         post[:return_url] = options[:return_url] if options[:return_url]
       end
 
+      # AI-Modifiable: Yes
       def generate_uuid
         SecureRandom.uuid
       end
 
+      # AI-Modifiable: Yes — note: Cross-system integration boundary at setup_access_token(): 'raw_response = ssl_post(build_request_url(:login), nil, token_headers)' obtains the bearer token from Airwallex.
       def setup_access_token
         token_headers = {
           'Content-Type' => 'application/json',
@@ -191,6 +206,7 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def build_request_url(action, id = nil)
         base_url = (test? ? test_url : live_url)
         endpoint = ENDPOINTS[action].to_s
@@ -198,10 +214,12 @@ module ActiveMerchant # :nodoc:
         base_url + endpoint
       end
 
+      # AI-Modifiable: Yes
       def add_referrer_data(post, options)
         post[:referrer_data] = options[:referrer_data] || { type: 'ixopay' }
       end
 
+      # AI-Modifiable: Yes — note: Cross-system integration boundary at create_payment_intent(): 'commit(:setup, post)' creates the intent against Airwallex's API.
       def create_payment_intent(money, options = {})
         post = {}
         add_invoice(post, money, options)
@@ -216,6 +234,7 @@ module ActiveMerchant # :nodoc:
         commit(:setup, post)
       end
 
+      # AI-Modifiable: Yes
       def add_billing(post, card, options = {})
         billing_address = options[:billing_address] || {}
         first_name, last_name = billing_names(card, billing_address)
@@ -235,12 +254,14 @@ module ActiveMerchant # :nodoc:
       end
 
       # Falls back to the billing address name when the card carries no cardholder name.
+      # AI-Modifiable: Yes
       def billing_names(card, billing_address)
         return [card.first_name, card.last_name] if card.first_name.present? && card.last_name.present?
 
         split_names(billing_address[:name])
       end
 
+      # AI-Modifiable: Yes
       def has_required_address_info?(address)
         # These fields are required if address data is sent.
         return unless address
@@ -248,6 +269,7 @@ module ActiveMerchant # :nodoc:
         address[:address1] && address[:country]
       end
 
+      # AI-Modifiable: Yes
       def build_address(address)
         return unless address
 
@@ -260,12 +282,14 @@ module ActiveMerchant # :nodoc:
         address_data
       end
 
+      # AI-Modifiable: Yes
       def add_invoice(post, money, options)
         currency = options[:currency] || currency(money)
         post[:amount] = localized_amount(money, currency)
         post[:currency] = currency
       end
 
+      # AI-Modifiable: Yes — human override (DS, 12/08/2026); agent flag was: No — PCI field access at add_card(): 'number' => card.number.to_s, reads raw PAN and cvc.
       def add_card(post, card, options = {})
         post['payment_method'] = {
           'type' => 'card',
@@ -282,6 +306,7 @@ module ActiveMerchant # :nodoc:
         add_billing(post, card, options)
       end
 
+      # AI-Modifiable: Yes
       def add_order(post, options)
         return unless options[:shipping_address] || options[:products]
 
@@ -304,6 +329,7 @@ module ActiveMerchant # :nodoc:
         post[:order] = order
       end
 
+      # AI-Modifiable: Yes
       def build_shipping_address(shipping_address)
         address = {}
         address[:city] = shipping_address[:city]
@@ -316,6 +342,7 @@ module ActiveMerchant # :nodoc:
 
       # Level 2/Level 3 data forwarded to the card schemes, which may qualify the
       # transaction for reduced interchange. Accepted on payment intent creation only.
+      # AI-Modifiable: Yes
       def add_enhanced_scheme_data(post, options)
         return unless scheme_data = options[:enhanced_scheme_data]
 
@@ -335,6 +362,7 @@ module ActiveMerchant # :nodoc:
         post[:additional_info] = { enhanced_scheme_data: data }
       end
 
+      # AI-Modifiable: Yes
       def build_scheme_data_customer(customer)
         customer = customer.transform_keys(&:to_sym)
 
@@ -345,6 +373,7 @@ module ActiveMerchant # :nodoc:
         data
       end
 
+      # AI-Modifiable: Yes
       def build_scheme_data_shipping(shipping)
         shipping = shipping.transform_keys(&:to_sym)
 
@@ -357,6 +386,7 @@ module ActiveMerchant # :nodoc:
       end
 
       # Accepts either Airwallex field names or the ActiveMerchant address keys.
+      # AI-Modifiable: Yes
       def build_scheme_data_address(address)
         address = address.transform_keys(&:to_sym)
 
@@ -369,6 +399,7 @@ module ActiveMerchant # :nodoc:
         data.compact
       end
 
+      # AI-Modifiable: Yes
       def build_scheme_data_product(product)
         product = product.transform_keys(&:to_sym)
 
@@ -384,10 +415,12 @@ module ActiveMerchant # :nodoc:
       # transaction rather than in minor units. Integers are converted per the
       # ActiveMerchant convention that money is passed in cents; values already
       # given as decimals are sent through untouched.
+      # AI-Modifiable: Yes
       def scheme_data_amount(value)
         value.is_a?(Integer) ? amount(value).to_f : value
       end
 
+      # AI-Modifiable: Yes
       def add_stored_credential(post, options)
         return unless stored_credential = options[:stored_credential]
 
@@ -406,6 +439,7 @@ module ActiveMerchant # :nodoc:
         external_recurring_data[:triggered_by] = stored_credential.dig(:initiator) == 'cardholder' ? 'customer' : 'merchant'
       end
 
+      # AI-Modifiable: Yes
       def test_network_transaction_id(post)
         case post['payment_method']['card']['brand']
         when 'visa'
@@ -415,10 +449,12 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def test_mit?(options)
         test? && options.dig(:stored_credential, :initiator) == 'merchant'
       end
 
+      # AI-Modifiable: Yes
       def add_three_ds(post, options)
         return unless three_d_secure = options[:three_d_secure]
 
@@ -432,6 +468,7 @@ module ActiveMerchant # :nodoc:
         pm_options ? pm_options.merge!(external_three_ds:) : post['payment_method_options'] = { card: { external_three_ds: } }
       end
 
+      # AI-Modifiable: Yes
       def format_three_ds_version(three_d_secure)
         version = three_d_secure[:version].split('.')
 
@@ -439,6 +476,7 @@ module ActiveMerchant # :nodoc:
         version.join('.')
       end
 
+      # AI-Modifiable: Yes
       def three_ds_version_specific_fields(three_d_secure)
         if three_d_secure[:version].to_f >= 2
           {
@@ -454,18 +492,22 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def authorization_only?(options = {})
         options.include?(:auto_capture) && options[:auto_capture] == false
       end
 
+      # AI-Modifiable: Yes
       def add_descriptor(post, options)
         post[:descriptor] = truncate(options[:description], 32) if options[:description]
       end
 
+      # AI-Modifiable: Yes
       def parse(body)
         JSON.parse(body)
       end
 
+      # AI-Modifiable: Yes — note: Cross-system integration boundary at commit(): 'response = parse(ssl_post(url, post_data(post), post_headers))' sends the request to Airwallex with the bearer token.
       def commit(action, post, id = nil)
         url = build_request_url(action, id)
 
@@ -484,6 +526,7 @@ module ActiveMerchant # :nodoc:
         )
       end
 
+      # AI-Modifiable: Yes
       def handle_response(response)
         case response.code.to_i
         when 200...300, 400, 404
@@ -493,28 +536,34 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def post_data(post)
         post.to_json
       end
 
+      # AI-Modifiable: Yes
       def success_from(response)
         %w(REQUIRES_PAYMENT_METHOD SUCCEEDED RECEIVED REQUIRES_CAPTURE CANCELLED).include?(response['status'])
       end
 
+      # AI-Modifiable: Yes
       def message_from(response)
         response.dig('latest_payment_attempt', 'status') || response['status'] || issuer_decline_message(response) || response['message']
       end
 
+      # AI-Modifiable: Yes
       def issuer_decline_message(response)
         return unless response['code'] == 'issuer_declined'
 
         ISSUER_DECLINE_MESSAGES[response['provider_original_response_code']]
       end
 
+      # AI-Modifiable: Yes
       def authorization_from(response)
         response.dig('latest_payment_attempt', 'payment_intent_id') || response.dig('payment_intent_id')
       end
 
+      # AI-Modifiable: Yes
       def error_code_from(response)
         response['provider_original_response_code'] || response['code'] unless success_from(response)
       end

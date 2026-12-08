@@ -1,6 +1,8 @@
 require 'test_helper'
 
+# AI-Modifiable: Yes
 class RemoteAirwallexTest < Test::Unit::TestCase
+  # AI-Modifiable: Yes
   def setup
     @gateway = AirwallexGateway.new(fixtures(:airwallex))
 
@@ -20,6 +22,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     @stored_credential_mit_options = { initial_transaction: false, initiator: 'merchant', reason_type: 'recurring' }
   end
 
+  # AI-Modifiable: Yes
   def test_failed_access_token
     assert_raises(ActiveMerchant::OAuthResponseError) do
       gateway = AirwallexGateway.new({ client_id: 'YOUR_CLIENT_ID', client_api_key: 'YOUR_API_KEY' })
@@ -27,6 +30,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     end
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase
     response = @gateway.purchase(@amount, @credit_card, @options)
     assert_success response
@@ -34,6 +38,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_not_nil response.authorization
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_amex
     response = @gateway.purchase(@amount, @amex_card, @options)
     assert_success response
@@ -41,11 +46,13 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_not_nil response.authorization
   end
 
+  # AI-Modifiable: Yes
   def test_failed_purchase_with_amex
     response = @gateway.purchase(@amex_declined_amount, @amex_declined_card, @options)
     assert_failure response
   end
 
+  # AI-Modifiable: Yes
   def test_successful_authorize_and_capture_with_amex
     auth = @gateway.authorize(@amount, @amex_card, @options)
     assert_success auth
@@ -55,12 +62,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 'CAPTURE_REQUESTED', capture.message
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_shipping_address
     response = @gateway.purchase(@amount, @credit_card, @options.merge(shipping_address: address))
     assert_success response
     assert_equal 'AUTHORIZED', response.message
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_order_products_and_shipping_address
     products = [
       {
@@ -89,6 +98,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_not_nil response.authorization
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_order_products_without_shipping_address
     products = [
       {
@@ -117,12 +127,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_not_nil response.authorization
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_address
     response = @gateway.purchase(@amount, @credit_card, @options.merge(address))
     assert_success response
     assert_equal 'AUTHORIZED', response.message
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_specified_ids
     request_id = SecureRandom.uuid
     merchant_order_id = SecureRandom.uuid
@@ -132,12 +144,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_match(merchant_order_id, response.params.dig('merchant_order_id'))
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_skip_3ds
     response = @gateway.purchase(@amount, @credit_card, @options.merge({ skip_3ds: 'true' }))
     assert_success response
     assert_equal 'AUTHORIZED', response.message
   end
 
+  # AI-Modifiable: Yes
   def test_failed_purchase
     response = @gateway.purchase(@declined_amount, @declined_card, @options)
     assert_failure response
@@ -145,6 +159,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal '14', response.error_code
   end
 
+  # AI-Modifiable: Yes
   def test_purchase_with_reused_id_fails
     options = @options.merge(request_id: SecureRandom.uuid)
     assert_success @gateway.purchase(@amount, @credit_card, options)
@@ -154,6 +169,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_not_nil response.error_code
   end
 
+  # AI-Modifiable: Yes
   def test_failed_purchase_with_insufficient_funds
     response = @gateway.purchase(8051, @declined_card, @options)
     assert_failure response
@@ -161,6 +177,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal '51', response.error_code
   end
 
+  # AI-Modifiable: Yes
   def test_failed_purchase_with_do_not_honor
     response = @gateway.purchase(8005, @declined_card, @options)
     assert_failure response
@@ -168,6 +185,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal '05', response.error_code
   end
 
+  # AI-Modifiable: Yes
   def test_failed_purchase_without_cvv
     response = @gateway.purchase(@amount, credit_card('4012 0003 0000 1003', verification_value: nil), @options)
     assert_failure response
@@ -177,6 +195,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
 
   # ActiveMerchant amounts are always x100, so 100000 is JPY 1000 and is sent as "1000".
   # Fails with an Airwallex error (not an exception) if JPY isn't enabled on the account.
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_jpy
     response = @gateway.purchase(100000, @credit_card, @options.merge(currency: 'JPY'))
     assert_success response, "JPY purchase failed: #{response.message} (#{response.error_code})"
@@ -184,6 +203,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 1000, response.params['amount']
   end
 
+  # AI-Modifiable: Yes
   def test_successful_authorize_and_full_capture_with_jpy
     auth = @gateway.authorize(100000, @credit_card, @options.merge(currency: 'JPY'))
     assert_success auth, "JPY authorize failed: #{auth.message} (#{auth.error_code})"
@@ -194,6 +214,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 1000, capture.params['captured_amount']
   end
 
+  # AI-Modifiable: Yes
   def test_successful_authorize_and_partial_capture_with_jpy
     auth = @gateway.authorize(100000, @credit_card, @options.merge(currency: 'JPY'))
     assert_success auth, "JPY authorize failed: #{auth.message} (#{auth.error_code})"
@@ -203,6 +224,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 500, capture.params['captured_amount']
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_and_refund_with_jpy
     purchase = @gateway.purchase(100000, @credit_card, @options.merge(currency: 'JPY'))
     assert_success purchase, "JPY purchase failed: #{purchase.message} (#{purchase.error_code})"
@@ -214,6 +236,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 1000, refund.params['amount']
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_and_partial_refund_with_jpy
     purchase = @gateway.purchase(100000, @credit_card, @options.merge(currency: 'JPY'))
     assert_success purchase, "JPY purchase failed: #{purchase.message} (#{purchase.error_code})"
@@ -223,6 +246,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 400, refund.params['amount']
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_name_only_on_billing_address
     card = credit_card('4012 0003 0000 1003', first_name: nil, last_name: nil)
     billing_address = address(name: 'Jane Doe', email: 'jane@example.com', phone: '5555555555')
@@ -234,6 +258,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 'Doe', billing['last_name']
   end
 
+  # AI-Modifiable: Yes
   def test_successful_authorize_and_capture
     auth = @gateway.authorize(@amount, @credit_card, @options)
     assert_success auth
@@ -243,12 +268,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 'CAPTURE_REQUESTED', capture.message
   end
 
+  # AI-Modifiable: Yes
   def test_failed_authorize
     response = @gateway.authorize(@declined_amount, @declined_card, @options)
     assert_failure response
     assert_equal 'Invalid Card Number', response.message
   end
 
+  # AI-Modifiable: Yes
   def test_partial_capture
     auth = @gateway.authorize(@amount, @credit_card, @options)
     assert_success auth
@@ -257,12 +284,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success capture
   end
 
+  # AI-Modifiable: Yes
   def test_failed_capture
     response = @gateway.capture(@declined_amount, '12345', @options)
     assert_failure response
     assert_match(/The requested endpoint does not exist/, response.message)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_refund
     purchase = @gateway.purchase(@amount, @credit_card, @options)
     assert_success purchase
@@ -273,6 +302,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_not_nil refund.authorization
   end
 
+  # AI-Modifiable: Yes
   def test_partial_refund
     purchase = @gateway.purchase(@amount, @credit_card, @options)
     assert_success purchase
@@ -281,12 +311,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success refund
   end
 
+  # AI-Modifiable: Yes
   def test_failed_refund
     response = @gateway.refund(@declined_amount, '12345', @options)
     assert_failure response
     assert_match(/The PaymentIntent with ID 12345 cannot be found./, response.message)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_void
     auth = @gateway.authorize(@amount, @credit_card, @options)
     assert_success auth
@@ -296,35 +328,41 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_equal 'CANCELLED', void.message
   end
 
+  # AI-Modifiable: Yes
   def test_failed_void
     response = @gateway.void('12345', @options)
     assert_failure response
     assert_match(/The requested endpoint does not exist/, response.message)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_verify
     response = @gateway.verify(@credit_card, @options)
     assert_success response
     assert_match %r{AUTHORIZED}, response.message
   end
 
+  # AI-Modifiable: Yes
   def test_failed_verify
     response = @gateway.verify(credit_card('1111111111111111'), @options)
     assert_failure response
     assert_match %r{Invalid card number}, response.message
   end
 
+  # AI-Modifiable: Yes
   def test_descriptor_is_truncated_to_max_length
     response = @gateway.verify(@credit_card, @options.merge(description: 'This description is longer than 32 characters.'))
     assert_success response
     assert_match %r{AUTHORIZED}, response.message
   end
 
+  # AI-Modifiable: Yes
   def test_successful_cit_with_recurring_stored_credential
     auth = @gateway.authorize(@amount, @credit_card, @options.merge(stored_credential: @stored_credential_cit_options))
     assert_success auth
   end
 
+  # AI-Modifiable: Yes
   def test_successful_mit_with_recurring_stored_credential
     auth = @gateway.authorize(@amount, @credit_card, @options.merge(stored_credential: @stored_credential_cit_options))
     assert_success auth
@@ -335,6 +373,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
+  # AI-Modifiable: Yes
   def test_successful_mit_with_unscheduled_stored_credential
     @stored_credential_cit_options[:reason_type] = 'unscheduled'
     @stored_credential_mit_options[:reason_type] = 'unscheduled'
@@ -348,6 +387,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
+  # AI-Modifiable: Yes
   def test_successful_mit_with_installment_stored_credential
     @stored_credential_cit_options[:reason_type] = 'installment'
     @stored_credential_mit_options[:reason_type] = 'installment'
@@ -361,14 +401,17 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
+  # AI-Modifiable: Yes
   def test_successful_cit_then_mit_with_visa_debit
     assert_successful_debit_cit_then_mit(@visa_debit_card)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_cit_then_mit_with_mastercard_debit
     assert_successful_debit_cit_then_mit(@mastercard_debit_card)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_cit_then_unscheduled_mit_with_visa_debit
     @stored_credential_cit_options[:reason_type] = 'unscheduled'
     @stored_credential_mit_options[:reason_type] = 'unscheduled'
@@ -376,6 +419,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_successful_debit_cit_then_mit(@visa_debit_card)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_cit_then_unscheduled_mit_with_mastercard_debit
     @stored_credential_cit_options[:reason_type] = 'unscheduled'
     @stored_credential_mit_options[:reason_type] = 'unscheduled'
@@ -386,6 +430,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
   # In test mode Airwallex only provides test network transaction ids for Visa and
   # Mastercard, so Amex sends the id returned by the CIT. This shows whether that id
   # (provider_transaction_id) is accepted as original_transaction_id.
+  # AI-Modifiable: Yes
   def test_mit_with_amex_uses_cit_transaction_id
     auth = @gateway.authorize(@amount, @amex_card, @options.merge(stored_credential: @stored_credential_cit_options))
     assert_success auth
@@ -396,6 +441,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success purchase, "Amex MIT failed with original_transaction_id=#{@stored_credential_mit_options[:network_transaction_id].inspect}: #{purchase.message} (#{purchase.error_code})"
   end
 
+  # AI-Modifiable: Yes
   def test_successful_network_transaction_id_override_with_mastercard
     mastercard = credit_card('2223 0000 1018 1375', { brand: 'master' })
 
@@ -408,6 +454,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
+  # AI-Modifiable: Yes
   def test_transcript_scrubbing
     transcript = capture_transcript(@gateway) do
       @gateway.purchase(@amount, @credit_card, @options)
@@ -420,6 +467,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_scrubbed(@gateway.options[:client_api_key], transcript)
   end
 
+  # AI-Modifiable: Yes
   def test_successful_authorize_with_3ds_v1_options
     @options[:three_d_secure] = {
       version: '1',
@@ -433,6 +481,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_match 'AUTHORIZED', response.message
   end
 
+  # AI-Modifiable: Yes
   def test_successful_authorize_with_3ds_v2_options
     @options[:three_d_secure] = {
       version: '2.2.0',
@@ -447,6 +496,7 @@ class RemoteAirwallexTest < Test::Unit::TestCase
     assert_match 'AUTHORIZED', response.message
   end
 
+  # AI-Modifiable: Yes
   def test_successful_purchase_with_3ds_v2_options
     @options[:three_d_secure] = {
       version: '2.0',
@@ -463,12 +513,14 @@ class RemoteAirwallexTest < Test::Unit::TestCase
 
   private
 
+  # AI-Modifiable: Yes
   def add_cit_network_transaction_id_to_stored_credential(auth)
     @stored_credential_mit_options[:network_transaction_id] = auth.params['latest_payment_attempt']['provider_transaction_id']
   end
 
   # The CIT is an authorize and the MIT a purchase, using the id the CIT returned,
   # which is the flow the certification test runs.
+  # AI-Modifiable: Yes
   def assert_successful_debit_cit_then_mit(card)
     cit = @gateway.authorize(@amount, card, @options.merge(stored_credential: @stored_credential_cit_options))
     assert_success cit, "Debit CIT failed: #{cit.message} (#{cit.error_code})"

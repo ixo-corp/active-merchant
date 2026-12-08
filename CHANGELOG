@@ -1,5 +1,6 @@
 
 = ActiveMerchant CHANGELOG
+# AI-Modifiable: Yes
 
 == HEAD
 * Airwallex: Add Level 2/Level 3 enhanced scheme data [dschexnayder-ixo]

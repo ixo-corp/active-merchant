@@ -52,6 +52,7 @@ module ActiveMerchant # :nodoc:
     #
     # See the {ActiveMerchant Guide to Contributing}[https://github.com/activemerchant/active_merchant/wiki/Contributing]
     #
+    # AI-Modifiable: Yes
     class Gateway
       include PostsData
       include CreditCardFormatting
@@ -103,11 +104,13 @@ module ActiveMerchant # :nodoc:
       cattr_reader :implementations
       @@implementations = []
 
+      # AI-Modifiable: Yes
       def self.inherited(subclass)
         super
         @@implementations << subclass
       end
 
+      # AI-Modifiable: Yes
       def generate_unique_id
         SecureRandom.hex(16)
       end
@@ -147,15 +150,18 @@ module ActiveMerchant # :nodoc:
       attr_reader :options
 
       # Use this method to check if your gateway of interest supports a credit card of some type
+      # AI-Modifiable: Yes
       def self.supports?(card_type)
         supported_cardtypes.include?(card_type.to_sym)
       end
 
+      # AI-Modifiable: Yes
       def self.card_brand(source)
         result = source.respond_to?(:brand) ? source.brand : source.type
         result.to_s.downcase
       end
 
+      # AI-Modifiable: Yes
       def self.supported_countries=(country_codes)
         country_codes.each do |country_code|
           raise ActiveMerchant::InvalidCountryCodeError, "No country could be found for the country #{country_code}" unless ActiveMerchant::Country.find(country_code)
@@ -163,14 +169,17 @@ module ActiveMerchant # :nodoc:
         @supported_countries = country_codes.dup
       end
 
+      # AI-Modifiable: Yes
       def self.supported_countries
         @supported_countries ||= (self.superclass.supported_countries || [])
       end
 
+      # AI-Modifiable: Yes
       def supported_countries
         self.class.supported_countries
       end
 
+      # AI-Modifiable: Yes
       def card_brand(source)
         self.class.card_brand(source)
       end
@@ -179,40 +188,48 @@ module ActiveMerchant # :nodoc:
       #
       # See the documentation for the gateway you will be using to make sure there are no other
       # required options.
+      # AI-Modifiable: Yes
       def initialize(options = {})
         @options = options
       end
 
       # Are we running in test mode?
+      # AI-Modifiable: Yes
       def test?
         (@options.has_key?(:test) ? @options[:test] : Base.test?)
       end
 
       # Does this gateway know how to scrub sensitive information out of HTTP transcripts?
+      # AI-Modifiable: Yes
       def supports_scrubbing?
         false
       end
 
+      # AI-Modifiable: Yes
       def scrub(transcript)
         raise 'This gateway does not support scrubbing.'
       end
 
+      # AI-Modifiable: Yes
       def supports_network_tokenization?
         false
       end
 
+      # AI-Modifiable: Yes
       def add_fields_to_post_if_present(post, options, fields)
         fields.each do |field|
           add_field_to_post_if_present(post, options, field)
         end
       end
 
+      # AI-Modifiable: Yes
       def add_field_to_post_if_present(post, options, field)
         post[field] = options[field] if options[field]
       end
 
       protected # :nodoc: all
 
+      # AI-Modifiable: Yes
       def normalize(field)
         case field
         when 'true'   then true
@@ -223,6 +240,7 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def user_agent
         @@ua ||= JSON.dump({
           bindings_version: ActiveMerchant::VERSION,
@@ -233,6 +251,7 @@ module ActiveMerchant # :nodoc:
         })
       end
 
+      # AI-Modifiable: Yes
       def strip_invalid_xml_chars(xml)
         begin
           REXML::Document.new(xml)
@@ -245,10 +264,12 @@ module ActiveMerchant # :nodoc:
 
       private # :nodoc: all
 
+      # AI-Modifiable: Yes
       def name
         self.class.name.scan(/\:\:(\w+)Gateway/).flatten.first
       end
 
+      # AI-Modifiable: Yes
       def amount(money)
         return nil if money.nil?
 
@@ -269,14 +290,17 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def non_fractional_currency?(currency)
         self.currencies_without_fractions.include?(currency.to_s)
       end
 
+      # AI-Modifiable: Yes
       def three_decimal_currency?(currency)
         self.currencies_with_three_decimal_places.include?(currency.to_s)
       end
 
+      # AI-Modifiable: Yes
       def localized_amount(money, currency)
         amount = amount(money)
 
@@ -297,16 +321,19 @@ module ActiveMerchant # :nodoc:
         end
       end
 
+      # AI-Modifiable: Yes
       def currency(money)
         money.respond_to?(:currency) ? money.currency : self.default_currency
       end
 
+      # AI-Modifiable: Yes
       def truncate(value, max_size)
         return nil unless value
 
         value.to_s[0, max_size]
       end
 
+      # AI-Modifiable: Yes
       def split_names(full_name)
         names = (full_name || '').split
         return [nil, nil] if names.size == 0
@@ -316,6 +343,7 @@ module ActiveMerchant # :nodoc:
         [first_name, last_name]
       end
 
+      # AI-Modifiable: Yes
       def format_name(str = '')
         return nil unless str.respond_to?(:force_encoding)
 
@@ -326,6 +354,7 @@ module ActiveMerchant # :nodoc:
         I18n.transliterate(str).gsub(/[^\w\s]/, '')
       end
 
+      # AI-Modifiable: Yes
       def split_address(full_address)
         address_parts = (full_address || '').split
         return [nil, nil] if address_parts.size == 0
@@ -335,6 +364,7 @@ module ActiveMerchant # :nodoc:
         [number, street]
       end
 
+      # AI-Modifiable: Yes
       def requires!(hash, *params)
         params.each do |param|
           if param.is_a?(Array)
