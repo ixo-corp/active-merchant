@@ -297,6 +297,7 @@ module ActiveMerchant # :nodoc:
         commit_report('api/v1/echeck/queryreturns', :check, post, options)
       end
 
+      # Payliance transcripts can be scrubbed of keys, PAN, CVV and bank numbers.
       def supports_scrubbing?
         true
       end

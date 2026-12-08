@@ -205,6 +205,9 @@ class PaylianceTest < Test::Unit::TestCase
     assert_equal 'Debit', response.params['verifyType']
     assert_equal 'Enabled', response.params['verifySale']
     assert_equal 'Enabled', response.params['verifyFund']
+    assert_equal 'Test Bank', response.params['issuer']
+    assert_equal 'Consumer', response.params['category']
+    assert_equal 'US', response.params['country']
   end
 
   def test_verify_passes_optional_acct_name_match
@@ -305,28 +308,32 @@ class PaylianceTest < Test::Unit::TestCase
   def test_missing_required_fields_for_known_sec_codes_raise_without_http_call
     # WEB requires WebType.
     @gateway.expects(:ssl_post).never
-    assert_raises(ArgumentError) do
+    error = assert_raises(ArgumentError) do
       @gateway.purchase(@amount, check, { sec_code: 'WEB' })
     end
+    assert_match(/WebType/, error.message)
   end
 
   def test_missing_orig_sec_code_for_boc_and_icl_raises_without_http_call
     @gateway.expects(:ssl_post).never
-    assert_raises(ArgumentError) do
+    boc_error = assert_raises(ArgumentError) do
       @gateway.purchase(@amount, check, { sec_code: 'BOC' })
     end
-    assert_raises(ArgumentError) do
+    assert_match(/OrigSecCode/, boc_error.message)
+    icl_error = assert_raises(ArgumentError) do
       @gateway.purchase(@amount, check, { sec_code: 'ICL' })
     end
+    assert_match(/OrigSecCode/, icl_error.message)
   end
 
   def test_missing_first_name_for_ic2_raises_without_http_call
     nameless = check
     nameless.first_name = nil
     @gateway.expects(:ssl_post).never
-    assert_raises(ArgumentError) do
+    error = assert_raises(ArgumentError) do
       @gateway.purchase(@amount, nameless, { sec_code: 'IC2', orig_sec_code: 'PPD' })
     end
+    assert_match(/FirstName/, error.message)
   end
 
   def test_rcc_key_selection_and_prenote
