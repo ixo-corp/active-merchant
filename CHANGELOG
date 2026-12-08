@@ -1,11 +1,5 @@
 
 = ActiveMerchant CHANGELOG
-# Release history for the ActiveMerchant Ruby library, which provides a unified
-# API over many payment-gateway adapters. Entries are newest-first: an unreleased
-# HEAD section tops the file, followed by versioned sections. Each change is a
-# bullet shaped as "Gateway: Description [github-handle] #PRNumber".
-# Layer: Documentation / Release History
-# Complexity: Low
 # AI-Modifiable: Yes
 
 == HEAD
@@ -3669,7 +3663,6 @@ value [jduff]
 * Authorize.Net CIM: Optionally add 'order' details to transactions [pote]
 * Braintree: Allow including billing address when storing a customer [brentmc79]
 * PayPal Gateway: Refactored PaymentDetails & PaymentDetailsItem common code [dscataglini]
-* Moneris: cannot void a preauthorization [eddanger]
 * Viaklix/Elavon: Separate "demo accounts" from "test transactions" [mltsy]
 * PayPal Gateway: Add transaction_details, balance, authorize_transaction, and manage_pending_transaction API calls [dscataglini]
 * PayPal Gateway: Add support for TransactionSearch & DoReferenceTransaction [dscataglini]

@@ -1,21 +1,9 @@
 require 'test_helper'
 
-# Unit test suite for AirwallexGateway, the ActiveMerchant Airwallex payment
-# gateway integration. Exercises the gateway's public API (purchase, authorize,
-# capture, refund, void, verify, scrub) with all network I/O stubbed, asserting
-# on outbound request payloads, endpoint routing, and response mapping.
-# Layer: Test
-# Dependencies: test_helper (fixtures, assertion helpers, MockResponse), CommStub
-# (stub_comms/check_request/respond_with), AirwallexGateway (system under test),
-# ActiveMerchant::OAuthResponseError; Ruby JSON, SecureRandom, Time.
-# Complexity: Medium
 # AI-Modifiable: Yes
 class AirwallexTest < Test::Unit::TestCase
   include CommStub
 
-  # Builds the gateway and the per-test fixtures: cards, amounts, billing options,
-  # and the CIT/MIT stored-credential option hashes reused across the NTID tests.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def setup
     @gateway = AirwallexGateway.new(client_id: 'login', client_api_key: 'password', access_token: '12345678')
@@ -32,9 +20,6 @@ class AirwallexTest < Test::Unit::TestCase
     @stored_credential_mit_options = { initial_transaction: false, initiator: 'merchant', reason_type: 'recurring' }
   end
 
-  # Verifies that an unauthorized OAuth token response makes setup_access_token
-  # raise ActiveMerchant::OAuthResponseError carrying the server's message.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_setup_access_token_should_rise_an_exception_under_unauthorized
     error = assert_raises(ActiveMerchant::OAuthResponseError) do
@@ -45,15 +30,11 @@ class AirwallexTest < Test::Unit::TestCase
     assert_match(/Failed to convert 'YOUR_CLIENT_ID' to UUID/, error.message)
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_gateway_has_access_token
     assert @gateway.instance_variable_defined?(:@access_token)
   end
 
-  # Confirms purchase makes two HTTP calls (setup + confirm) and maps the intent
-  # ID to the authorization.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_purchase
     @gateway.expects(:ssl_post).times(2).returns(successful_purchase_response)
@@ -65,8 +46,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert response.test?
   end
 
-  # Asserts the order product fields are sent on the setup call exactly as supplied.
-  # Complexity: Medium
   # AI-Modifiable: Yes
   def test_successful_purchase_with_order_products
     options = {
@@ -121,8 +100,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'AUTHORIZED', response.message
   end
 
-  # Verifies a declined confirm call surfaces the error code and message.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_purchase_with_declined_card
     @gateway.expects(:ssl_post).times(2).returns(successful_payment_intent_response, failed_purchase_response)
@@ -133,9 +110,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'Invalid Card Number', response.message
   end
 
-  # Confirms authorize (auto_capture false) makes two HTTP calls and maps the
-  # intent ID to the authorization.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_authorize
     @gateway.expects(:ssl_post).times(2).returns(successful_authorize_response)
@@ -147,7 +121,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert response.test?
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_authorize_with_declined_card
     @gateway.expects(:ssl_post).times(2).returns(successful_payment_intent_response, failed_authorize_response)
@@ -158,8 +131,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'Invalid Card Number', response.message
   end
 
-  # Asserts the return_url option is sent on the confirm call (not the setup call).
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_authorize_with_return_url
     return_url = 'https://example.com'
@@ -175,9 +146,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'AUTHORIZED', response.message
   end
 
-  # Asserts 3DS v1 external-authentication fields (version padded to 1.0.0, cavv,
-  # eci, xid) are sent on the confirm call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_authorize_with_3ds_v1_options
     @options[:three_d_secure] = {
@@ -203,9 +171,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'AUTHORIZED', response.message
   end
 
-  # Asserts 3DS v2 external-authentication fields (version, authentication_value,
-  # ds_transaction_id, eci, three_ds_server_transaction_id) are sent on the confirm call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_authorize_with_3ds_v2_options
     @options[:three_d_secure] = {
@@ -233,9 +198,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'AUTHORIZED', response.message
   end
 
-  # Asserts a partial 3DS version ('2.0') is padded by format_three_ds_version
-  # and sent in that padded form on the confirm call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_purchase_with_3ds_version_formatting
     @options[:three_d_secure] = {
@@ -260,9 +222,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'AUTHORIZED', response.message
   end
 
-  # Asserts the skip_3ds option (boolean true or string 'true') sets the
-  # SKIP_3DS three_ds_action risk control on the setup call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_skip_3ds_in_payment_intent
     stub_comms do
@@ -280,8 +239,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Confirms capture makes a single HTTP call and maps the intent ID to the authorization.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_capture
     @gateway.expects(:ssl_post).returns(successful_capture_response)
@@ -293,7 +250,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert response.test?
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_capture_with_declined_amount
     @gateway.expects(:ssl_post).returns(failed_capture_response)
@@ -304,8 +260,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'The requested endpoint does not exist [/api/v1/pa/payment_intents/12345/capture]', response.message
   end
 
-  # Verifies capture with an empty authorization reference raises ArgumentError.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_capture_without_auth_raises_error
     assert_raise ArgumentError do
@@ -313,7 +267,6 @@ class AirwallexTest < Test::Unit::TestCase
     end
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_refund
     @gateway.expects(:ssl_post).returns(successful_refund_response)
@@ -326,7 +279,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert response.test?
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_refund_with_declined_amount
     @gateway.expects(:ssl_post).returns(failed_refund_response)
@@ -337,7 +289,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'The PaymentIntent with ID 12345 cannot be found.', response.message
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_void
     @gateway.expects(:ssl_post).returns(successful_void_response)
@@ -349,8 +300,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert response.test?
   end
 
-  # Verifies void with an empty authorization reference raises ArgumentError.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_void_without_auth_raises_error
     assert_raise ArgumentError do
@@ -358,7 +307,6 @@ class AirwallexTest < Test::Unit::TestCase
     end
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_void
     @gateway.expects(:ssl_post).returns(failed_void_response)
@@ -367,8 +315,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_failure response
   end
 
-  # Confirms verify runs an authorize followed by a void and reports the void result.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_verify
     @gateway.expects(:ssl_post).times(3).returns(successful_authorize_response, successful_void_response)
@@ -378,7 +324,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'CANCELLED', response.message
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_verify
     @gateway.expects(:ssl_post).times(2).returns(successful_payment_intent_response, failed_authorize_response)
@@ -387,8 +332,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_failure response
   end
 
-  # Asserts refund forwards both request_id and merchant_order_id in the payload.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_refund_passes_both_ids
     request_id = "request_#{(Time.now.to_f.round(2) * 100).to_i}"
@@ -402,9 +345,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response, successful_refund_response)
   end
 
-  # Asserts the setup call appends a '_setup' suffix to request_id while the
-  # confirm call uses the raw request_id.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_passes_appropriate_request_id_per_call
     request_id = SecureRandom.uuid
@@ -421,7 +361,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_passes_appropriate_merchant_order_id
     merchant_order_id = SecureRandom.uuid
@@ -432,8 +371,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the currency code is sent only on the setup call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_passes_currency_code
     stub_comms do
@@ -444,8 +381,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the setup call carries the default 'ixopay' referrer_data when none is supplied.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_passes_default_referrer_data
     stub_comms do
@@ -456,8 +391,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts a supplied referrer_data option overrides the default on the setup call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_passes_overridden_referrer_data
     stub_comms do
@@ -468,7 +401,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_passes_descriptor
     stub_comms do
@@ -478,8 +410,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts a description longer than 32 characters is truncated before being sent.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_purchase_truncates_descriptor
     stub_comms do
@@ -490,8 +420,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Verifies constructing the gateway without required credentials raises ArgumentError.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_invalid_login
     assert_raise ArgumentError do
@@ -499,9 +427,6 @@ class AirwallexTest < Test::Unit::TestCase
     end
   end
 
-  # Asserts an initial cardholder-initiated recurring transaction sends scheduled
-  # external_recurring_data with a customer trigger and no original_transaction_id.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_successful_cit_with_stored_credential
     auth = stub_comms do
@@ -518,9 +443,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_success auth
   end
 
-  # Threads the CIT network transaction ID into a follow-up merchant-initiated
-  # recurring purchase and asserts it is sent as original_transaction_id.
-  # Complexity: Medium
   # AI-Modifiable: Yes
   def test_successful_mit_with_recurring_stored_credential
     auth = stub_comms do
@@ -550,9 +472,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
-  # Same CIT-to-MIT flow for the 'unscheduled' reason type, asserting the
-  # unscheduled merchant_trigger_reason is sent.
-  # Complexity: Medium
   # AI-Modifiable: Yes
   def test_successful_mit_with_unscheduled_stored_credential
     @stored_credential_cit_options[:reason_type] = 'unscheduled'
@@ -585,9 +504,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
-  # Same CIT-to-MIT flow for the 'installment' reason type, which maps to the
-  # scheduled merchant_trigger_reason.
-  # Complexity: Medium
   # AI-Modifiable: Yes
   def test_successful_mit_with_installment_stored_credential
     @stored_credential_cit_options[:reason_type] = 'installment'
@@ -620,9 +536,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
-  # Asserts that for a Mastercard MIT the gateway substitutes the brand-specific
-  # test NTID (MCC123ABC0101) as original_transaction_id.
-  # Complexity: Medium
   # AI-Modifiable: Yes
   def test_successful_network_transaction_id_override_with_mastercard
     mastercard = credit_card('2223 0000 1018 1375', { brand: 'master' })
@@ -654,8 +567,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_success purchase
   end
 
-  # Verifies a Visa NTID that fails length validation surfaces the validation error.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_mit_with_unapproved_visa_ntid
     @gateway.expects(:ssl_post).returns(failed_ntid_response)
@@ -666,9 +577,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'external_recurring_data.original_transaction_id should be 13-15 characters long', response.message
   end
 
-  # Asserts a failed setup (payment intent) call returns the failure without
-  # making the confirm call (ssl_post called once).
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_payment_intent_returns_failed_response_without_confirming
     @gateway.expects(:ssl_post).once.returns(failed_currency_response)
@@ -679,7 +587,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'JPY is not supported for these transactions.', response.message
   end
 
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_failed_purchase_with_insufficient_funds
     @gateway.expects(:ssl_post).times(2).returns(successful_payment_intent_response, failed_insufficient_funds_response)
@@ -690,8 +597,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'Insufficient Funds', response.message
   end
 
-  # Asserts an issuer decline that maps to no known code keeps Airwallex's own message.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_unmapped_issuer_decline_keeps_airwallex_message
     @gateway.expects(:ssl_post).times(2).returns(successful_payment_intent_response, failed_unmapped_decline_response)
@@ -701,9 +606,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'The card issuer declined this transaction.', response.message
   end
 
-  # Asserts that for a brand with no built-in test NTID (Amex) a MIT keeps the
-  # caller-supplied network_transaction_id in test mode.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_test_mode_mit_keeps_supplied_network_transaction_id_for_brands_without_test_id
     amex = credit_card('3706 3680 3809 394', brand: 'american_express', verification_value: '1234')
@@ -716,9 +618,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts a zero-decimal currency (JPY) amount is not divided by 100 across
-  # purchase setup, capture, and refund.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_zero_decimal_currency_amounts
     stub_comms do
@@ -743,8 +642,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_refund_response)
   end
 
-  # Asserts a two-decimal currency (USD) amount is converted to major units (10.25).
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_two_decimal_currency_amounts_unchanged
     stub_comms do
@@ -754,9 +651,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the billing name, email, and phone fall back to the billing address
-  # when the card carries no name, and the name is split into first/last.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_billing_falls_back_to_billing_address_name_email_and_phone
     card = credit_card('4111111111111111', first_name: nil, last_name: nil)
@@ -776,8 +670,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts a top-level email option wins over the billing address email.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_top_level_email_takes_precedence_over_billing_address_email
     stub_comms do
@@ -787,9 +679,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts no billing block is sent on the confirm call when neither card nor
-  # address supplies a name.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_no_billing_sent_without_any_name
     card = credit_card('4111111111111111', first_name: nil, last_name: nil)
@@ -801,8 +690,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the card CVC is sent on the confirm call when present.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_cvc_sent_when_present
     stub_comms do
@@ -812,8 +699,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the cvc field is omitted when the verification value is nil or empty.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_cvc_omitted_when_blank
     [nil, ''].each do |blank_cvv|
@@ -827,8 +712,6 @@ class AirwallexTest < Test::Unit::TestCase
     end
   end
 
-  # Asserts the shipping phone_number falls back to the address phone on the setup call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_shipping_phone_falls_back_to_phone
     stub_comms do
@@ -838,8 +721,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts an explicit shipping phone_number wins over the address phone.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_shipping_phone_number_takes_precedence_over_phone
     stub_comms do
@@ -849,8 +730,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the shipping block omits phone_number when neither phone is supplied.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_no_shipping_phone_sent_without_one
     stub_comms do
@@ -860,9 +739,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts the full Level 2/3 enhanced scheme data block is sent on the setup call,
-  # with monetary fields decimalized (minor units divided to major units).
-  # Complexity: High
   # AI-Modifiable: Yes
   def test_purchase_sends_enhanced_scheme_data
     options = @options.merge(enhanced_scheme_data: {
@@ -943,8 +819,6 @@ class AirwallexTest < Test::Unit::TestCase
     assert_success response
   end
 
-  # Asserts enhanced scheme data string fields are truncated to their scheme limits.
-  # Complexity: Medium
   # AI-Modifiable: Yes
   def test_enhanced_scheme_data_truncated_to_scheme_limits
     options = @options.merge(enhanced_scheme_data: {
@@ -981,9 +855,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts amounts already supplied as decimals or decimal strings pass through
-  # the enhanced scheme data unchanged.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_enhanced_scheme_data_passes_decimal_amounts_through_untouched
     options = @options.merge(enhanced_scheme_data: {
@@ -1003,9 +874,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts enhanced scheme data normalizes string keys and ActiveMerchant address
-  # keys (country/address1/zip) into the gateway's own field names.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_enhanced_scheme_data_accepts_string_keys_and_activemerchant_address_keys
     # The sidecar wrapper symbolizes top-level option keys but does not recurse
@@ -1030,8 +898,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts no additional_info block is sent when no enhanced scheme data is supplied.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_no_enhanced_scheme_data_sent_when_not_provided
     stub_comms do
@@ -1041,8 +907,6 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Asserts enhanced scheme data is sent only on the setup call, never on the confirm call.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_enhanced_scheme_data_is_not_sent_on_confirm
     options = @options.merge(enhanced_scheme_data: { invoice_reference: 'INV-1' })
@@ -1054,17 +918,12 @@ class AirwallexTest < Test::Unit::TestCase
     end.respond_with(successful_purchase_response)
   end
 
-  # Verifies the gateway supports scrubbing and redacts sensitive data from a transcript.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def test_scrub
     assert @gateway.supports_scrubbing?
     assert_equal @gateway.scrub(pre_scrubbed), post_scrubbed
   end
 
-  # Pads a dot-separated 3DS version string to three segments (mirrors the
-  # gateway's version-padding logic) and rejoins it.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def format_three_ds_version(version)
     version = version.split('.')
@@ -1075,10 +934,6 @@ class AirwallexTest < Test::Unit::TestCase
 
   private
 
-  # Transcript fixture holding a raw HTTP request/response capture including a
-  # cleartext PAN (4000100011112224) and CVC (123); the unredacted input the
-  # scrub test passes through the gateway's scrub method.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def pre_scrubbed
     <<~TRANSCRIPT
@@ -1086,9 +941,6 @@ class AirwallexTest < Test::Unit::TestCase
     TRANSCRIPT
   end
 
-  # Expected output of scrubbing pre_scrubbed: the same transcript with the PAN
-  # and CVC replaced by [REDACTED]; the scrub test's assertion target.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def post_scrubbed
     <<~TRANSCRIPT
@@ -1096,9 +948,6 @@ class AirwallexTest < Test::Unit::TestCase
     TRANSCRIPT
   end
 
-  # Returns a REQUIRES_PAYMENT_METHOD setup-call JSON response fixture (the
-  # intent created before confirm), consumed by the tests via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def successful_payment_intent_response
     %(
@@ -1106,9 +955,6 @@ class AirwallexTest < Test::Unit::TestCase
     )
   end
 
-  # Returns a SUCCEEDED confirm-call JSON response fixture with a provider
-  # transaction ID, consumed by the successful purchase tests via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def successful_purchase_response
     %(
@@ -1116,121 +962,76 @@ class AirwallexTest < Test::Unit::TestCase
       )
   end
 
-  # Returns an issuer_declined JSON error fixture (provider code 14), consumed by
-  # the failed purchase test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_purchase_response
     %({"code":"issuer_declined","message":"The card issuer declined this transaction. Please refer to the original response code.","provider_original_response_code":"14"})
   end
 
-  # Returns a REQUIRES_CAPTURE confirm-call JSON response fixture (auto_capture
-  # false), consumed by the successful authorize tests via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def successful_authorize_response
     %({"id":"int_hkdmtp6bpg79nqimh2z","request_id":"164546402207_purchase","amount":1,"currency":"AUD","merchant_order_id":"mid_164546402207","descriptor":"default","status":"REQUIRES_CAPTURE","captured_amount":0,"latest_payment_attempt":{"id":"att_hkdmtp6bpg79nqj30rk_qimh2z","amount":1,"payment_method":{"id":"mtd_hkdmtp6bpg79nqj30rj","type":"card","card":{"expiry_month":"09","expiry_year":"2023","name":"Longbob Longsen","bin":"400010","last4":"2224","brand":"visa","issuer_country_code":"US","card_type":"credit","fingerprint":"IRXv0v/5hVl6wGx8FjnXsPwXiyw=","cvc_check":"pass","billing":{"first_name":"Longbob","last_name":"Longsen"}},"status":"CREATED","created_at":"2022-02-21T17:20:23+0000","updated_at":"2022-02-21T17:20:23+0000"},"payment_intent_id":"int_hkdmtp6bpg79nqimh2z","status":"AUTHORIZED","provider_transaction_id":"648365447295_129943849335300","provider_original_response_code":"00","authorization_code":"676405","captured_amount":0,"refunded_amount":0,"created_at":"2022-02-21T17:20:23+0000","updated_at":"2022-02-21T17:20:24+0000","settle_via":"airwallex","authentication_data":{"ds_data":{},"fraud_data":{"action":"ACCEPT","score":"1"},"avs_result":"U","cvc_result":"Y","cvc_code":"M"}},"created_at":"2022-02-21T17:20:22+0000","updated_at":"2022-02-21T17:20:24+0000"})
   end
 
-  # Returns an issuer_declined JSON error fixture (provider code 14), consumed by
-  # the failed authorize test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_authorize_response
     %({"code":"issuer_declined","message":"The card issuer declined this transaction. Please refer to the original response code.","provider_original_response_code":"14"})
   end
 
-  # Returns a SUCCEEDED capture-call JSON response fixture (status
-  # CAPTURE_REQUESTED, captured_amount 1), consumed by the capture tests via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def successful_capture_response
     %({"id":"int_hkdmtp6bpg79nqimh2z","request_id":"164546402207_purchase_capture","amount":1,"currency":"AUD","merchant_order_id":"mid_164546402207","descriptor":"default","status":"SUCCEEDED","captured_amount":1,"latest_payment_attempt":{"id":"att_hkdmtp6bpg79nqj30rk_qimh2z","amount":1,"payment_method":{"id":"mtd_hkdmtp6bpg79nqj30rj","type":"card","card":{"expiry_month":"09","expiry_year":"2023","name":"Longbob Longsen","bin":"400010","last4":"2224","brand":"visa","issuer_country_code":"US","card_type":"credit","fingerprint":"IRXv0v/5hVl6wGx8FjnXsPwXiyw=","cvc_check":"pass","billing":{"first_name":"Longbob","last_name":"Longsen"}},"status":"CREATED","created_at":"2022-02-21T17:20:23+0000","updated_at":"2022-02-21T17:20:23+0000"},"payment_intent_id":"int_hkdmtp6bpg79nqimh2z","status":"CAPTURE_REQUESTED","provider_transaction_id":"648365447295_129943849335300","provider_original_response_code":"00","authorization_code":"676405","captured_amount":1,"refunded_amount":0,"created_at":"2022-02-21T17:20:23+0000","updated_at":"2022-02-21T17:20:25+0000","settle_via":"airwallex","authentication_data":{"ds_data":{},"fraud_data":{"action":"ACCEPT","score":"1"},"avs_result":"U","cvc_result":"Y","cvc_code":"M"}},"created_at":"2022-02-21T17:20:22+0000","updated_at":"2022-02-21T17:20:25+0000"})
   end
 
-  # Returns a not_found JSON error fixture for a missing intent capture endpoint,
-  # consumed by the failed capture test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_capture_response
     %({"code":"not_found","message":"The requested endpoint does not exist [/api/v1/pa/payment_intents/12345/capture]"})
   end
 
-  # Returns a RECEIVED refund JSON response fixture, consumed by the successful
-  # refund test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def successful_refund_response
     %({"id":"rfd_hkdmb6rw6g79o84j2nr_82v60s","request_id":"164546508364_purchase_refund","payment_intent_id":"int_hkdmb6rw6g79o82v60s","payment_attempt_id":"att_hkdmtp6bpg79o839j89_82v60s","amount":1,"currency":"AUD","status":"RECEIVED","created_at":"2022-02-21T17:38:07+0000","updated_at":"2022-02-21T17:38:07+0000"})
   end
 
-  # Returns a resource_not_found JSON error fixture for a missing intent, consumed
-  # by the failed refund test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_refund_response
     %({"code":"resource_not_found","message":"The PaymentIntent with ID 12345 cannot be found."})
   end
 
-  # Returns a CANCELLED void JSON response fixture, consumed by the successful
-  # void test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def successful_void_response
     %({"id":"int_hkdm49cp4g7d5njedty","request_id":"164573811628_purchase_void","amount":1,"currency":"AUD","merchant_order_id":"mid_164573811628","descriptor":"default","status":"CANCELLED","captured_amount":0,"latest_payment_attempt":{"id":"att_hkdm8kd2fg7d5njty2v_njedty","amount":1,"payment_method":{"id":"mtd_hkdm8kd2fg7d5njtxb2","type":"card","card":{"expiry_month":"09","expiry_year":"2023","name":"Longbob Longsen","bin":"400010","last4":"2224","brand":"visa","issuer_country_code":"US","card_type":"credit","fingerprint":"IRXv0v/5hVl6wGx8FjnXsPwXiyw=","cvc_check":"pass","billing":{"first_name":"Longbob","last_name":"Longsen"}},"status":"CREATED","created_at":"2022-02-24T21:28:38+0000","updated_at":"2022-02-24T21:28:38+0000"},"payment_intent_id":"int_hkdm49cp4g7d5njedty","status":"CANCELLED","provider_transaction_id":"157857893548_031662842463902","provider_original_response_code":"00","authorization_code":"775572","captured_amount":0,"refunded_amount":0,"created_at":"2022-02-24T21:28:38+0000","updated_at":"2022-02-24T21:28:40+0000","settle_via":"airwallex","authentication_data":{"ds_data":{},"fraud_data":{"action":"ACCEPT","score":"1"},"avs_result":"U","cvc_result":"Y","cvc_code":"M"}},"created_at":"2022-02-24T21:28:37+0000","updated_at":"2022-02-24T21:28:40+0000","cancelled_at":"2022-02-24T21:28:40+0000"})
   end
 
-  # Returns a not_found JSON error fixture for a missing intent cancel endpoint,
-  # consumed by the failed void test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_void_response
     %({"code":"not_found","message":"The requested endpoint does not exist [/api/v1/pa/payment_intents/12345/cancel]"})
   end
 
-  # Returns a validation_error JSON fixture for an unsupported currency (JPY),
-  # consumed by the currency-validation test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_currency_response
     %({"code":"validation_error","source":"currency","message":"JPY is not supported for these transactions."})
   end
 
-  # Returns an issuer_declined JSON error fixture with provider code 51, consumed
-  # by the insufficient-funds decline test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_insufficient_funds_response
     %({"code":"issuer_declined","message":"The card issuer declined this transaction. Please refer to the original response code.","provider_original_response_code":"51"})
   end
 
-  # Returns an issuer_declined JSON error fixture with no provider response code,
-  # consumed by the unmapped-decline test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_unmapped_decline_response
     %({"code":"issuer_declined","message":"The card issuer declined this transaction."})
   end
 
-  # Returns a validation_error JSON fixture rejecting an original_transaction_id
-  # length, consumed by the NTID-validation test via respond_with.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def failed_ntid_response
     %({"code":"validation_error","source":"external_recurring_data.original_transaction_id","message":"external_recurring_data.original_transaction_id should be 13-15 characters long"})
   end
 
-  # Copies the provider_transaction_id from a prior auth response's
-  # latest_payment_attempt into @stored_credential_mit_options[:network_transaction_id]
-  # so the following MIT test chains the stored credential off the CIT result.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def add_cit_network_transaction_id_to_stored_credential(auth)
     @stored_credential_mit_options[:network_transaction_id] = auth.params['latest_payment_attempt']['provider_transaction_id']
   end
 
-  # Returns the sandbox payment-intent create URL used to assert setup-call routing.
-  # Complexity: Low
   # AI-Modifiable: Yes
   def setup_endpoint
     'https://api.sandbox.airwallex.com/api/v1/pa/payment_intents/create'

@@ -11,16 +11,6 @@
 # Paste any required PEM certificates after the pem key.
 #
 
-# YAML credential fixtures for the ActiveMerchant test suite: a flat map keyed by
-# gateway name, each value holding that gateway's sandbox/test-account credentials
-# (logins, passwords, API keys, merchant IDs and, for some gateways, PEM private
-# keys and certificates). Loaded by ActiveMerchant::Fixtures in test/test_helper.rb,
-# which reads this file as the default credential source and merges it with any
-# local copy at ~/.active_merchant/fixtures.yml; remote/integration gateway tests
-# fetch a credential set by its top-level key. These are non-production test
-# credentials only; the embedded private keys are test-only and must never be reused
-# in production, and real production secrets must never be committed here.
-# Complexity: Low
 # AI-Modifiable: Yes
 
 adyen:
@@ -242,7 +232,6 @@ citrus_pay:
   password: 7c70414732de7e0ba3a04db5f24fcec8
 
 # Working credentials, no need to replace
-# Anchored as &clearhaus so clearhaus_secure can merge these fields via <<: *clearhaus.
 clearhaus: &clearhaus
   api_key: a2c583e7-23f2-4097-b327-84a87128cfb4
 

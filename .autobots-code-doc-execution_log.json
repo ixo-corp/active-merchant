@@ -3,10 +3,10 @@
     "CHANGELOG": {
       "status": "completed",
       "hash_before": "543623c2e058",
-      "hash_after": "2a064fffe0b6",
+      "hash_after": "c6a926f0b03d",
       "lines_before": 4510,
-      "lines_after": 4518,
-      "lines_added": 8,
+      "lines_after": 4511,
+      "lines_added": 1,
       "chunks": 8,
       "repaired_comment_lines": [],
       "chunk_token_budget_used": 11000,
@@ -26,10 +26,10 @@
     "lib/active_merchant/billing/gateway.rb": {
       "status": "completed",
       "hash_before": "8ab32b8d8f7e",
-      "hash_after": "d92060408311",
+      "hash_after": "30a33df82592",
       "lines_before": 352,
-      "lines_after": 478,
-      "lines_added": 126,
+      "lines_after": 382,
+      "lines_added": 30,
       "chunks": 1,
       "repaired_comment_lines": [],
       "chunk_token_budget_used": 11000,
@@ -49,10 +49,10 @@
     "lib/active_merchant/billing/gateways/airwallex.rb": {
       "status": "completed",
       "hash_before": "43380d6fb4d2",
-      "hash_after": "344274ecc27b",
+      "hash_after": "11b89bb76ed5",
       "lines_before": 523,
-      "lines_after": 721,
-      "lines_added": 198,
+      "lines_after": 572,
+      "lines_added": 49,
       "chunks": 1,
       "repaired_comment_lines": [],
       "chunk_token_budget_used": 11000,
@@ -67,15 +67,21 @@
       "secret_scan_run": true,
       "secret_scan_passed": true,
       "secret_scan_findings": [],
-      "timestamp": "2026-12-08T12:10:26.370538+00:00"
+      "timestamp": "2026-12-08T12:10:26.370538+00:00",
+      "override_applied": {
+        "override_date": "12/08/2026",
+        "override_initials": "DS",
+        "applied_at": "2026-12-08T19:49:26.869520+00:00",
+        "labels_rewritten": 6
+      }
     },
     "test/fixtures.yml": {
       "status": "completed",
       "hash_before": "12ee09001fb7",
-      "hash_after": "125966160aea",
+      "hash_after": "be018d13f74e",
       "lines_before": 1694,
-      "lines_after": 1707,
-      "lines_added": 13,
+      "lines_after": 1696,
+      "lines_added": 2,
       "chunks": 2,
       "repaired_comment_lines": [],
       "chunk_token_budget_used": 11000,
@@ -95,10 +101,10 @@
     "test/remote/gateways/remote_airwallex_test.rb": {
       "status": "completed",
       "hash_before": "2328d2c32409",
-      "hash_after": "ff03da03cc40",
+      "hash_after": "8082db3c82ba",
       "lines_before": 482,
-      "lines_after": 625,
-      "lines_added": 143,
+      "lines_after": 534,
+      "lines_added": 52,
       "chunks": 1,
       "repaired_comment_lines": [],
       "chunk_token_budget_used": 11000,
@@ -118,10 +124,10 @@
     "test/unit/gateways/airwallex_test.rb": {
       "status": "completed",
       "hash_before": "b7fc0eb34941",
-      "hash_after": "267db06d7308",
+      "hash_after": "6e55098b7942",
       "lines_before": 959,
-      "lines_after": 1238,
-      "lines_added": 279,
+      "lines_after": 1039,
+      "lines_added": 80,
       "chunks": 2,
       "repaired_comment_lines": [],
       "chunk_token_budget_used": 11000,
@@ -139,7 +145,7 @@
       "timestamp": "2026-12-08T12:26:13.232252+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:26:16.097917+00:00",
+  "last_updated": "2026-12-08T19:49:26.869520+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
@@ -154,6 +160,15 @@
   },
   "review_queue_generated": true,
   "review_queue_entries": 1,
-  "review_queue_overrides_in_effect": 0,
-  "not_ai_modifiable_count": 1
+  "review_queue_overrides_in_effect": 1,
+  "not_ai_modifiable_count": 1,
+  "override_relabels": [
+    {
+      "override_date": "12/08/2026",
+      "override_initials": "DS",
+      "applied_at": "2026-12-08T19:49:26.869520+00:00",
+      "labels_rewritten": 6,
+      "path": "lib/active_merchant/billing/gateways/airwallex.rb"
+    }
+  ]
 }
