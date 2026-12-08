@@ -43,6 +43,30 @@ module ActiveMerchant # :nodoc:
       # networkResponse values Payliance returns for an approved card verify.
       VERIFY_APPROVED_NETWORK_RESPONSES = %w[00 85].freeze
 
+      # Payliance caps the echeck UniqueTranId at 50 characters.
+      UNIQUE_TRAN_ID_MAX = 50
+
+      # SecCode defaults by account holder type. A consumer (personal) account
+      # debits as PPD; a business account debits as CCD and carries CompanyName.
+      SEC_CODE_DEFAULT_CONSUMER = 'PPD'
+      SEC_CODE_DEFAULT_BUSINESS = 'CCD'
+
+      # The two RCC (remotely created check) SecCodes. Both authenticate with the
+      # RCC location key (see select_key).
+      RCC_SEC_CODES = %w[IC2 ICL].freeze
+
+      # Options forwarded verbatim to the echeck/debit body when present. SecCode,
+      # CompanyName and OrigSecCode are derived separately (they depend on the
+      # SecCode / account type), so they are not listed here.
+      ECHECK_DEBIT_OPTIONS = {
+        custom_descriptor: 'customDescriptor',
+        is_same_day: 'IsSameDay',
+        future_date: 'FutureDate',
+        micro_entry: 'MicroEntry',
+        web_type: 'WebType',
+        check_number: 'CheckNumber'
+      }.freeze
+
       def initialize(options = {})
         requires!(options, :card_secret_key, :ach_secret_key)
         @card_secret_key = options[:card_secret_key]
@@ -54,8 +78,11 @@ module ActiveMerchant # :nodoc:
         super
       end
 
-      # Charges a card. POSTs to api/v1/card/sale.
+      # Charges a card or debits a bank account. A Check routes to the ACH/RCC
+      # echeck/debit endpoint; anything else is treated as a card sale.
       def purchase(money, payment, options = {})
+        return echeck_debit(money, payment, options) if payment.is_a?(Check)
+
         post = {}
         add_unique_ref(post, options)
         add_card(post, payment)
@@ -141,6 +168,86 @@ module ActiveMerchant # :nodoc:
         post['acctNameMatch'] = options[:acct_name_match] unless options[:acct_name_match].nil?
       end
 
+      # Debits a bank account via the ACH/RCC echeck/debit endpoint. The SecCode
+      # is resolved from options[:sec_code] (or the account-type default), and the
+      # required fields for the SecCodes whose option keys we know are enforced
+      # before any HTTP call. The Bearer key is selected per transaction by
+      # select_key, which reads options[:sec_code] directly (IC2/ICL select the
+      # RCC key).
+      def echeck_debit(money, check, options = {})
+        sec_code = sec_code_for(check, options)
+        validate_sec_code_fields!(sec_code, check, options)
+
+        post = {}
+        add_echeck_core(post, money, check, options)
+        post['SecCode'] = sec_code
+        add_company_name(post, sec_code, check, options)
+        add_orig_sec_code(post, sec_code, options)
+        add_echeck_options(post, options)
+
+        commit('api/v1/echeck/debit', :check, post, options)
+      end
+
+      # Core echeck/debit fields. An amount of 0.00 is a pre-note; it is sent
+      # as CheckAmount "0.00" (no separate flag).
+      def add_echeck_core(post, money, check, options)
+        post['UniqueTranId'] = truncate(options[:order_id], UNIQUE_TRAN_ID_MAX) || SecureRandom.hex(16)
+        post['Routing'] = check.routing_number
+        post['AccountNumber'] = check.account_number
+        post['CheckAmount'] = localized_amount(money, options[:currency] || currency(money))
+        post['AccountType'] = check.account_type
+        post['FirstName'] = check.first_name
+        post['LastName'] = check.last_name
+      end
+
+      # The SecCode sent with the debit: the caller's options[:sec_code] when
+      # given (configurable per request, unrecognised values pass through), else
+      # the account-type default (PPD consumer / CCD business).
+      def sec_code_for(check, options)
+        return options[:sec_code] if options[:sec_code].present?
+
+        business_account?(check) ? SEC_CODE_DEFAULT_BUSINESS : SEC_CODE_DEFAULT_CONSUMER
+      end
+
+      def business_account?(check)
+        check.account_holder_type.to_s == 'business'
+      end
+
+      # Enforces the required fields before any HTTP call, only for the SecCodes
+      # whose option keys the gateway knows. Unrecognised SecCodes are not gated
+      # and pass through to Payliance. Raises ArgumentError naming the missing
+      # field, consistent with the requires! convention in gateway.rb.
+      def validate_sec_code_fields!(sec_code, check, options)
+        case sec_code
+        when 'WEB'
+          raise ArgumentError, 'WEB SecCode requires WebType (S single entry or R recurring)' if options[:web_type].blank?
+        when 'BOC', 'ICL'
+          raise ArgumentError, "#{sec_code} SecCode requires OrigSecCode" if options[:orig_sec_code].blank?
+        when 'IC2'
+          raise ArgumentError, 'IC2 SecCode requires FirstName' if check.first_name.blank?
+        end
+      end
+
+      # CompanyName is added for CCD debits. It defaults to the business
+      # account's name; it is a pass-through field, not a validated requirement.
+      def add_company_name(post, sec_code, check, options)
+        return unless sec_code == SEC_CODE_DEFAULT_BUSINESS
+
+        company = options[:company_name].presence || check.name.presence
+        post['CompanyName'] = company if company
+      end
+
+      # OrigSecCode is required for BOC and ICL debits (validated above).
+      def add_orig_sec_code(post, sec_code, options)
+        post['OrigSecCode'] = options[:orig_sec_code] if %w[BOC ICL].include?(sec_code)
+      end
+
+      def add_echeck_options(post, options)
+        ECHECK_DEBIT_OPTIONS.each do |option_key, field|
+          value = options[option_key]
+          post[field] = value unless value.nil?
+        end
+      end
 
       # Selects the Bearer secret key of the merchant location that owns the
       # transaction. RCC (IC2/ICL) debits use the RCC key, falling back to the

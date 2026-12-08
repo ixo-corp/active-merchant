@@ -245,6 +245,149 @@ class PaylianceTest < Test::Unit::TestCase
     assert_failure fund_disabled
   end
 
+  # --- S3: ACH/RCC echeck debit -----------------------------------------------
+
+  def test_successful_echeck_debit_body
+    bank_account = check(account_type: 'checking')
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, bank_account, { order_id: 'ACH-ORDER-1' })
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/echeck/debit\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal 'ACH-ORDER-1', body['UniqueTranId']
+      assert_equal '244183602', body['Routing']
+      assert_equal '15378535', body['AccountNumber']
+      assert_equal '10.00', body['CheckAmount']
+      assert_equal 'checking', body['AccountType']
+      assert_equal 'Jim', body['FirstName']
+      assert_equal 'Smith', body['LastName']
+    end.respond_with(successful_echeck_debit_response)
+  end
+
+  def test_unique_tran_id_is_truncated_to_fifty_characters
+    bank_account = check
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, bank_account, { order_id: 'A' * 80 })
+    end.check_request do |_endpoint, data, _headers|
+      assert_equal 50, JSON.parse(data)['UniqueTranId'].length
+    end.respond_with(successful_echeck_debit_response)
+  end
+
+  def test_sec_code_defaults_and_field_requirements
+    # Consumer (personal) account defaults to PPD, no CompanyName.
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, check(account_holder_type: 'personal'), {})
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      assert_equal 'PPD', body['SecCode']
+      assert_false body.key?('CompanyName')
+    end.respond_with(successful_echeck_debit_response)
+
+    # Business account defaults to CCD and carries CompanyName.
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, check(account_holder_type: 'business'), {})
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      assert_equal 'CCD', body['SecCode']
+      assert_equal 'Jim Smith', body['CompanyName']
+    end.respond_with(successful_echeck_debit_response)
+
+    # An unrecognised SecCode passes through unchanged (no raise, ssl_post invoked).
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, check, { sec_code: 'XYZ' })
+    end.check_request do |_endpoint, data, _headers|
+      assert_equal 'XYZ', JSON.parse(data)['SecCode']
+    end.respond_with(successful_echeck_debit_response)
+  end
+
+  def test_missing_required_fields_for_known_sec_codes_raise_without_http_call
+    # WEB requires WebType.
+    @gateway.expects(:ssl_post).never
+    assert_raises(ArgumentError) do
+      @gateway.purchase(@amount, check, { sec_code: 'WEB' })
+    end
+  end
+
+  def test_missing_orig_sec_code_for_boc_and_icl_raises_without_http_call
+    @gateway.expects(:ssl_post).never
+    assert_raises(ArgumentError) do
+      @gateway.purchase(@amount, check, { sec_code: 'BOC' })
+    end
+    assert_raises(ArgumentError) do
+      @gateway.purchase(@amount, check, { sec_code: 'ICL' })
+    end
+  end
+
+  def test_missing_first_name_for_ic2_raises_without_http_call
+    nameless = check
+    nameless.first_name = nil
+    @gateway.expects(:ssl_post).never
+    assert_raises(ArgumentError) do
+      @gateway.purchase(@amount, nameless, { sec_code: 'IC2', orig_sec_code: 'PPD' })
+    end
+  end
+
+  def test_rcc_key_selection_and_prenote
+    # IC2 selects the RCC Bearer key.
+    %w[IC2 ICL].each do |rcc_code|
+      options = { sec_code: rcc_code }
+      options[:orig_sec_code] = 'PPD' if rcc_code == 'ICL'
+      stub_comms(@gateway, :ssl_post) do
+        @gateway.purchase(@amount, check, options)
+      end.check_request do |_endpoint, _data, headers|
+        assert_equal 'Bearer rcc-key', headers['Authorization']
+      end.respond_with(successful_echeck_debit_response)
+    end
+
+    # Without an RCC key configured, IC2/ICL fall back to the ACH key.
+    gateway_without_rcc = PaylianceGateway.new(card_secret_key: 'card1-key', ach_secret_key: 'ach-key')
+    stub_comms(gateway_without_rcc, :ssl_post) do
+      gateway_without_rcc.purchase(@amount, check, { sec_code: 'IC2' })
+    end.check_request do |_endpoint, _data, headers|
+      assert_equal 'Bearer ach-key', headers['Authorization']
+    end.respond_with(successful_echeck_debit_response)
+
+    # A 0.00 amount is sent as a pre-note.
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(0, check, {})
+    end.check_request do |_endpoint, data, _headers|
+      assert_equal '0.00', JSON.parse(data)['CheckAmount']
+    end.respond_with(successful_echeck_debit_response)
+  end
+
+  def test_echeck_debit_option_passthrough
+    options = {
+      order_id: 'ACH-OPT-1',
+      sec_code: 'WEB',
+      web_type: 'S',
+      custom_descriptor: 'GIGGLE*ACH',
+      is_same_day: true,
+      future_date: '2026-12-31',
+      micro_entry: true,
+      check_number: '1042'
+    }
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, check, options)
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      assert_equal 'WEB', body['SecCode']
+      assert_equal 'S', body['WebType']
+      assert_equal 'GIGGLE*ACH', body['customDescriptor']
+      assert_equal true, body['IsSameDay']
+      assert_equal '2026-12-31', body['FutureDate']
+      assert_equal true, body['MicroEntry']
+      assert_equal '1042', body['CheckNumber']
+    end.respond_with(successful_echeck_debit_response)
+  end
+
+  def test_boc_and_icl_pass_orig_sec_code
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, check, { sec_code: 'BOC', orig_sec_code: 'PPD' })
+    end.check_request do |_endpoint, data, _headers|
+      assert_equal 'PPD', JSON.parse(data)['OrigSecCode']
+    end.respond_with(successful_echeck_debit_response)
+  end
+
   private
 
   def successful_card_sale_response
@@ -255,6 +398,15 @@ class PaylianceTest < Test::Unit::TestCase
       uniqueRef: 'ORDER-123',
       networkResponse: '00',
       message: 'Approved'
+    }.to_json
+  end
+
+  def successful_echeck_debit_response
+    {
+      successful: true,
+      ValidationCode: 1,
+      AuthorizationId: 'ach-auth-555',
+      message: 'Accepted'
     }.to_json
   end
 
