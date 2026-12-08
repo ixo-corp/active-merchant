@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "plan_id": "6d3dec40efd43672",
+  "issue_number": "MOD-1338",
+  "branch_name": "",
+  "story_id_in_progress": "S1",
+  "stories_completed": [],
+  "last_completed_at": "",
+  "model_used": "claude-opus-4-8",
+  "cost_so_far": 0.0,
+  "stories_pending_validation": [],
+  "stories_committed_unverified": []
+}
