@@ -114,15 +114,38 @@
       "secret_scan_passed": true,
       "secret_scan_findings": [],
       "timestamp": "2026-12-08T12:19:17.688906+00:00"
+    },
+    "test/unit/gateways/airwallex_test.rb": {
+      "status": "completed",
+      "hash_before": "b7fc0eb34941",
+      "hash_after": "267db06d7308",
+      "lines_before": 959,
+      "lines_after": 1238,
+      "lines_added": 279,
+      "chunks": 2,
+      "repaired_comment_lines": [],
+      "chunk_token_budget_used": 11000,
+      "complexity": "Medium",
+      "ai_modifiable": true,
+      "ai_modifiable_reason": "original lines 1-874: Unit test file using stubbed HTTP (stub_comms/@gateway.expects(:ssl_post)); no real crypto primitives, no live PCI data mutation, no token signing \u2014 assertions only check JSON payload shapes. test_scrub just calls @gateway.scrub on fixtures. Many small independent test methods with repetitive assert blocks (11-20 branch-like conditionals across the file) push it to Medium, but each test is isolated and safe to edit. original lines 875-959: Test fixture/data-provider methods returning canned heredoc transcripts and %(...) JSON strings; no branching, no crypto primitives, no tokenization logic. The card number/CVC in pre_scrubbed are intentional test fixture data for the scrub redaction assertion, not a PCI operation. add_cit_... is a one-line ivar assignment and setup_endpoint returns a literal URL string. Documented a file type not listed in the instructions (.rb) (e.g. airwallex_test.rb); confirm it should be documented and add a verdict to Appendix A (#501). Documented in 2 sections. Each section was documented without seeing the others \u2014 worth checking the documentation reads coherently across the section boundaries.",
+      "needs_human_review": true,
+      "analysis_degraded": false,
+      "analysis_degraded_reason": "",
+      "analysis_tool_calls": 2,
+      "analysis_reads_failed": 0,
+      "secret_scan_run": true,
+      "secret_scan_passed": true,
+      "secret_scan_findings": [],
+      "timestamp": "2026-12-08T12:26:13.232252+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:19:17.720177+00:00",
+  "last_updated": "2026-12-08T12:26:13.263511+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
   },
   "cost_ledger": {
-    "total_cost_usd": 8.959469,
+    "total_cost_usd": 10.686962,
     "soft_warned": false,
     "chunks": 1,
     "prior_runs_usd": 0.0,
