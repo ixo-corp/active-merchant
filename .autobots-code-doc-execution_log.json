@@ -45,15 +45,38 @@
       "secret_scan_passed": true,
       "secret_scan_findings": [],
       "timestamp": "2026-12-08T12:07:50.444871+00:00"
+    },
+    "lib/active_merchant/billing/gateways/airwallex.rb": {
+      "status": "completed",
+      "hash_before": "43380d6fb4d2",
+      "hash_after": "344274ecc27b",
+      "lines_before": 523,
+      "lines_after": 721,
+      "lines_added": 198,
+      "chunks": 1,
+      "repaired_comment_lines": [],
+      "chunk_token_budget_used": 11000,
+      "complexity": "High",
+      "ai_modifiable": false,
+      "ai_modifiable_reason": "PCI-scope data handling: add_card() reads raw PAN and CVC \u2014 'number' => card.number.to_s and post['payment_method']['card']['cvc'] = card.verification_value; plus direct payment-processor integration in commit() via ssl_post to Airwallex Payment Intents API with hand-built wire payload. Documented a file type not listed in the instructions (.rb) (e.g. airwallex.rb); confirm it should be documented and add a verdict to Appendix A (#501).",
+      "needs_human_review": true,
+      "analysis_degraded": false,
+      "analysis_degraded_reason": "",
+      "analysis_tool_calls": 4,
+      "analysis_reads_failed": 0,
+      "secret_scan_run": true,
+      "secret_scan_passed": true,
+      "secret_scan_findings": [],
+      "timestamp": "2026-12-08T12:10:26.370538+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:07:50.460496+00:00",
+  "last_updated": "2026-12-08T12:10:26.386171+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
   },
   "cost_ledger": {
-    "total_cost_usd": 6.338001,
+    "total_cost_usd": 6.891757,
     "soft_warned": false,
     "chunks": 1,
     "prior_runs_usd": 0.0,
