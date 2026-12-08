@@ -993,6 +993,25 @@ class AirwallexTest < Test::Unit::TestCase
     assert_failure response
   end
 
+  def test_register_disables_the_consent_when_verify_raises
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/customers/create}), anything, anything).returns(successful_customer_response)
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents/create}), anything, anything).returns(successful_consent_response)
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents/cst_registered/verify}), anything, anything).raises(ActiveMerchant::ConnectionError.new('timeout', nil))
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents/cst_registered/disable}), anything, anything).returns({ id: 'cst_registered', status: 'DISABLED' }.to_json)
+
+    assert_raises(ActiveMerchant::ConnectionError) { @gateway.authorize(0, @credit_card, @options) }
+  end
+
+  def test_register_surfaces_the_verify_error_even_when_disable_also_fails
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/customers/create}), anything, anything).returns(successful_customer_response)
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents/create}), anything, anything).returns(successful_consent_response)
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/verify}), anything, anything).raises(ActiveMerchant::ResponseError.new(stub(code: '503', body: '{}', message: 'Unavailable')))
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/disable}), anything, anything).raises(ActiveMerchant::ConnectionError.new('timeout', nil))
+
+    error = assert_raises(ActiveMerchant::ResponseError) { @gateway.authorize(0, @credit_card, @options) }
+    assert_match(/503/, error.message)
+  end
+
   def test_register_stops_when_the_customer_cannot_be_created
     @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/customers/create}), anything, anything).returns({ code: 'validation_error', message: 'merchant_customer_id is invalid' }.to_json)
     @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents}), anything, anything).never

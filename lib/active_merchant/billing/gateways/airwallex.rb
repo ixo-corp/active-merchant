@@ -518,8 +518,15 @@ module ActiveMerchant # :nodoc:
         return consent unless consent.success?
 
         consent_id = consent.params['id']
-        verification = commit(:verify_consent, verify_consent_post(card, options), consent_id) do |response|
-          response['status'] == CONSENT_VERIFIED_STATUS
+        begin
+          verification = commit(:verify_consent, verify_consent_post(card, options), consent_id) do |response|
+            response['status'] == CONSENT_VERIFIED_STATUS
+          end
+        rescue ResponseError, ConnectionError, JSON::ParserError
+          # A raised verify (timeout, 5xx, bad body) would otherwise leave a live
+          # consent behind; clean it up before surfacing the original error.
+          failed_registration(consent_id, options, nil)
+          raise
         end
         return failed_registration(consent_id, options, verification) unless verification.success?
 
@@ -541,7 +548,7 @@ module ActiveMerchant # :nodoc:
       def failed_registration(consent_id, options, verification)
         begin
           commit(:disable_consent, { 'request_id' => "#{request_id(options)}_disable" }, consent_id) { |response| response['id'].present? }
-        rescue ResponseError
+        rescue ResponseError, ConnectionError, JSON::ParserError
           nil
         end
         verification
