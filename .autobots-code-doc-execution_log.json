@@ -139,7 +139,7 @@
       "timestamp": "2026-12-08T12:26:13.232252+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:26:13.263511+00:00",
+  "last_updated": "2026-12-08T12:26:16.097917+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
@@ -151,5 +151,9 @@
     "prior_runs_usd": 0.0,
     "issue": "MOD-1337",
     "run_started_at": "2026-12-08T11:42:19+00:00"
-  }
+  },
+  "review_queue_generated": true,
+  "review_queue_entries": 1,
+  "review_queue_overrides_in_effect": 0,
+  "not_ai_modifiable_count": 1
 }
