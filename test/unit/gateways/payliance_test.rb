@@ -388,6 +388,192 @@ class PaylianceTest < Test::Unit::TestCase
     end.respond_with(successful_echeck_debit_response)
   end
 
+  # --- S4: dual card/bank result mapping and error-code table ------------------
+
+  def test_card_completed_and_partial_completed_are_success
+    completed = card_purchase_with(card_response(transaction_status: 'COMPLETED', transaction_id: 'txn-1'))
+    assert_success completed
+    assert_nil completed.params['pending']
+
+    partial = card_purchase_with(card_response(transaction_status: 'PARTIAL_COMPLETED', transaction_id: 'txn-2'))
+    assert_success partial
+  end
+
+  def test_card_error_failed_and_partial_failed_are_failures
+    %w[ERROR FAILED PARTIAL_FAILED].each do |status|
+      response = card_purchase_with(card_response(transaction_status: status, transaction_id: 'txn-x'))
+      assert_failure response
+      assert_nil response.params['pending']
+    end
+  end
+
+  def test_card_unknown_and_authorized_incomplete_are_pending
+    ['UNKNOWN', 'Authorized Incomplete'].each do |status|
+      # successful=true is deliberately present to prove it is never approval on
+      # its own: a non-final status is still pending.
+      response = card_purchase_with(card_response(transaction_status: status, transaction_id: 'txn-y', successful: true))
+      assert_failure response
+      assert_equal true, response.params['pending']
+    end
+  end
+
+  def test_successful_flag_alone_is_never_approved
+    response = card_purchase_with(card_response(transaction_status: 'UNKNOWN', transaction_id: 'txn-z', successful: true))
+    assert_false response.success?
+    assert_equal true, response.params['pending']
+  end
+
+  def test_card_sale_without_transaction_id_is_pending_and_recoverable
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, @credit_card, @options)
+    end.respond_with(card_response(transaction_status: 'COMPLETED', transaction_id: nil, successful: true))
+
+    assert_failure response
+    assert_equal true, response.params['pending']
+    # The uniqueRef is echoed so the caller can resolve the sale with retrieve.
+    assert_equal 'ORDER-123', response.params['uniqueRef']
+  end
+
+  def test_connection_error_returns_pending_with_unique_ref
+    @gateway.expects(:ssl_post).raises(ActiveMerchant::ConnectionError.new('The connection timed out', nil))
+
+    response = @gateway.purchase(@amount, @credit_card, @options)
+    assert_failure response
+    assert_equal true, response.params['pending']
+    assert_equal 'ORDER-123', response.params['uniqueRef']
+    assert_equal 'ORDER-123', response.authorization
+  end
+
+  def test_non_403_response_error_returns_pending
+    http_response = stub(code: '500', body: '{}', message: 'Internal Server Error')
+    @gateway.expects(:ssl_post).raises(ActiveMerchant::ResponseError.new(http_response))
+
+    response = @gateway.purchase(@amount, @credit_card, @options)
+    assert_failure response
+    assert_equal true, response.params['pending']
+    assert_equal 'ORDER-123', response.params['uniqueRef']
+  end
+
+  def test_http_403_is_a_config_error
+    http_response = stub(code: '403', body: '{}', message: 'Forbidden')
+    @gateway.expects(:ssl_post).raises(ActiveMerchant::ResponseError.new(http_response))
+
+    response = @gateway.purchase(@amount, @credit_card, @options)
+    assert_failure response
+    assert_equal 'config_error', response.error_code
+    # A config error is not a recoverable pending result.
+    assert_not_equal true, response.params['pending']
+  end
+
+  def test_partial_authorization_exposes_requested_and_captured_amounts
+    response = card_purchase_with(
+      card_response(transaction_status: 'PARTIAL_COMPLETED', transaction_id: 'txn-p', partial_amount: '5.00')
+    )
+    assert_success response
+    assert_equal '10.00', response.params['requested_amount']
+    assert_equal '5.00', response.params['captured_amount']
+  end
+
+  def test_card_response_exposes_informational_params
+    response = card_purchase_with(
+      card_response(
+        transaction_status: 'COMPLETED',
+        transaction_id: 'txn-info',
+        extra: {
+          network: 'Visa',
+          networkResponse: '00',
+          approvalCode: 'APP123',
+          avsResponse: 'Y',
+          securityResponse: 'M',
+          macCode: '24',
+          networkId: 'NID-1'
+        }
+      )
+    )
+    assert_success response
+    assert_equal 'Visa', response.params['network']
+    assert_equal '00', response.params['networkResponse']
+    assert_equal 'APP123', response.params['approvalCode']
+    assert_equal 'Y', response.params['avsResponse']
+    assert_equal 'M', response.params['securityResponse']
+    # macCode is exposed for retry logic (01 new account info, 03 do not retry,
+    # 24-30 retry after timed intervals).
+    assert_equal '24', response.params['macCode']
+    assert_equal 'NID-1', response.params['networkId']
+    # AVS/CVV are informational only, never mapped to an error.
+    assert_nil response.error_code
+    assert_equal 'Y', response.avs_result['code']
+    assert_equal 'M', response.cvv_result['code']
+  end
+
+  def test_bank_validation_code_one_is_success_pending_with_authorization
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, check, { order_id: 'ACH-1' })
+    end.respond_with(successful_echeck_debit_response)
+
+    assert_success response
+    assert_equal true, response.params['pending']
+    assert_equal 'ach-auth-555', response.authorization
+  end
+
+  def test_bank_non_one_validation_codes_are_failures
+    {
+      21 => 'Invalid Fed ACH routing number',
+      33 => 'Duplicate transaction id',
+      38 => 'Unauthorized SEC type'
+    }.each do |code, message|
+      response = stub_comms(@gateway, :ssl_post) do
+        @gateway.purchase(@amount, check, { order_id: 'ACH-F' })
+      end.respond_with(bank_response(validation_code: code, message: message))
+
+      assert_failure response
+      assert_equal 'processing_error', response.error_code
+      assert_equal message, response.message
+    end
+  end
+
+  def test_card_error_code_table
+    cases = {
+      card_response(transaction_status: 'FAILED', message: 'Insufficient funds available') => 'card_declined',
+      card_response(transaction_status: 'FAILED', message: 'Do Not Honor') => 'card_declined',
+      card_response(transaction_status: 'FAILED', code: '05') => 'card_declined',
+      card_response(transaction_status: 'FAILED', code: '51') => 'card_declined',
+      card_response(transaction_status: 'FAILED', code: '54') => 'expired_card',
+      card_response(transaction_status: 'FAILED', code: '14') => 'invalid_number',
+      card_response(transaction_status: 'FAILED', code: '41') => 'pick_up_card',
+      card_response(transaction_status: 'FAILED', code: '43') => 'pick_up_card',
+      card_response(transaction_status: 'FAILED', code: '59') => 'processing_error',
+      card_response(transaction_status: 'FAILED', code: '91') => 'processing_error',
+      card_response(transaction_status: 'FAILED', code: '96') => 'processing_error',
+      card_response(transaction_status: 'FAILED', message: 'Duplicate uniqueRef') => 'processing_error',
+      card_response(transaction_status: 'FAILED', message: 'Invalid request data') => 'processing_error',
+      card_response(transaction_status: 'ERROR', message: 'Transaction not found') => 'processing_error'
+    }
+    cases.each do |response_json, expected_code|
+      response = card_purchase_with(response_json)
+      assert_failure response
+      assert_equal expected_code, response.error_code, "expected #{expected_code} for #{response_json}"
+    end
+  end
+
+  def test_error_response_keeps_original_payliance_code_and_message
+    response = card_purchase_with(card_response(transaction_status: 'FAILED', code: '54', message: 'Card expired'))
+    assert_failure response
+    assert_equal 'expired_card', response.error_code
+    # The original Payliance code and message remain in params.
+    assert_equal '54', response.params['code']
+    assert_equal 'Card expired', response.params['message']
+  end
+
+  def test_zz_decline_with_successful_true_is_a_failure
+    response = card_purchase_with(
+      card_response(transaction_status: 'FAILED', successful: true, message: 'Declined',
+                    extra: { networkResponse: 'ZZ', code: 'ZZ' })
+    )
+    assert_failure response
+    assert_equal true, response.params['successful']
+  end
+
   private
 
   def successful_card_sale_response
@@ -417,6 +603,32 @@ class PaylianceTest < Test::Unit::TestCase
       transactionId: 'txn-xyz-999',
       message: 'Approved'
     }.to_json
+  end
+
+  # Runs a card purchase against the given raw JSON response.
+  def card_purchase_with(response_json)
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, @credit_card, @options)
+    end.respond_with(response_json)
+  end
+
+  # Builds a Giggle-staging-style card response body.
+  def card_response(transaction_status:, transaction_id: 'txn-default', successful: nil,
+                    message: nil, code: nil, partial_amount: nil, extra: {})
+    body = { transactionStatus: transaction_status }
+    body[:transactionId] = transaction_id unless transaction_id.nil?
+    body[:successful] = successful unless successful.nil?
+    body[:message] = message unless message.nil?
+    body[:code] = code unless code.nil?
+    body[:partialAmount] = partial_amount unless partial_amount.nil?
+    body.merge(extra).to_json
+  end
+
+  # Builds a bank (ACH) debit response body.
+  def bank_response(validation_code:, message: nil, successful: false)
+    body = { ValidationCode: validation_code, successful: successful }
+    body[:message] = message unless message.nil?
+    body.to_json
   end
 
   def successful_verify_response(network_response: '00', verify_type: 'Debit', verify_sale: 'Enabled', verify_fund: 'Enabled')

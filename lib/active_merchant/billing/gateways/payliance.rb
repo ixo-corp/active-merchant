@@ -67,6 +67,53 @@ module ActiveMerchant # :nodoc:
         check_number: 'CheckNumber'
       }.freeze
 
+      # Card transactionStatus values. COMPLETED / PARTIAL_COMPLETED are approved;
+      # ERROR / FAILED / PARTIAL_FAILED are declined; UNKNOWN and "Authorized
+      # Incomplete" are not yet final and map to a pending (recoverable) result.
+      CARD_SUCCESS_STATUSES = %w[COMPLETED PARTIAL_COMPLETED].freeze
+      CARD_FAILURE_STATUSES = %w[ERROR FAILED PARTIAL_FAILED].freeze
+      CARD_PENDING_STATUSES = ['UNKNOWN', 'Authorized Incomplete'].freeze
+
+      # The bank (ACH) ValidationCode that means the debit was accepted for
+      # processing. ACH clears asynchronously, so an accepted debit is a success
+      # that is still pending settlement.
+      BANK_ACCEPTED_VALIDATION_CODE = 1
+
+      # ISO-8583 style response codes (Payliance "code" / "networkResponse") mapped
+      # to the closest ActiveMerchant STANDARD_ERROR_CODE. The original Payliance
+      # code and message are always kept in the response params. These tables are
+      # deliberately small and easy to extend: the full network-response and
+      # R01-R99 tables are still open items.
+      ISO_ERROR_CODES = {
+        '05' => :card_declined,
+        '51' => :card_declined,
+        '54' => :expired_card,
+        '14' => :invalid_number,
+        '41' => :pickup_card,
+        '43' => :pickup_card,
+        '59' => :processing_error,
+        '91' => :processing_error,
+        '96' => :processing_error
+      }.freeze
+
+      # ACH ValidationCodes mapped to STANDARD_ERROR_CODE. 33 is a duplicate
+      # transaction; 21 is an invalid Fed ACH routing; 38 is an unauthorized SEC
+      # type; -1 is a request validation failure. None are retryable except by
+      # correcting the request.
+      ACH_ERROR_CODES = {
+        '33' => :processing_error,
+        '21' => :processing_error,
+        '38' => :processing_error,
+        '-1' => :processing_error
+      }.freeze
+
+      # Message-text fragments that map to :processing_error when Payliance reports
+      # an error without a code the tables above recognise.
+      PROCESSING_ERROR_KEYWORDS = [
+        'duplicate', 'processing error', 'invalid request', 'validation',
+        'invalid transaction state', 'not found'
+      ].freeze
+
       def initialize(options = {})
         requires!(options, :card_secret_key, :ach_secret_key)
         @card_secret_key = options[:card_secret_key]
@@ -297,23 +344,123 @@ module ActiveMerchant # :nodoc:
         # Echo the uniqueRef we sent so a caller can retrieve the transaction by
         # the generated reference even when the response omits it.
         response['uniqueRef'] ||= post['uniqueRef'] if post['uniqueRef']
+        add_partial_amounts(response, post)
 
-        success = success_from(action, response, options)
+        outcome = outcome_from(action, payment_type, response, options)
 
         Response.new(
-          success,
+          outcome[:success],
           message_from(response),
           response,
           authorization: authorization_from(response),
           test: test?,
-          error_code: error_code_from(success, response)
+          error_code: outcome[:error_code],
+          pending: outcome[:pending],
+          avs_result: { code: response['avsResponse'] },
+          cvv_result: response['securityResponse']
+        )
+      rescue ActiveMerchant::ResponseError => e
+        # A 403 is a configuration / authentication problem, not a recoverable
+        # timeout. Any other ResponseError, and every ConnectionError, is treated
+        # like a timeout: a pending result the caller can resolve with retrieve.
+        return config_error_response(e) if response_error_status(e) == '403'
+
+        pending_response(post, e)
+      rescue ActiveMerchant::ConnectionError => e
+        pending_response(post, e)
+      end
+
+      # Resolves the success / pending / error-code outcome for a committed
+      # response. verify keeps its own network-response rule; card sales map on
+      # transactionStatus; bank debits map on ValidationCode.
+      def outcome_from(action, payment_type, response, options)
+        return verify_outcome(response, options) if action.to_s.end_with?('verify')
+        return bank_outcome(response) if bank_payment?(payment_type)
+
+        card_outcome(response)
+      end
+
+      def verify_outcome(response, options)
+        { success: verify_success?(response, options), pending: false, error_code: nil }
+      end
+
+      # Card result mapping. A success requires an approving transactionStatus AND
+      # a transactionId; successful=true alone is never treated as approved. A
+      # sale/fund response without a transactionId (and not an outright failure) is
+      # returned pending so the caller can resolve it with retrieve.
+      def card_outcome(response)
+        status = response['transactionStatus'].to_s
+
+        if CARD_FAILURE_STATUSES.include?(status)
+          return { success: false, pending: false, error_code: card_error_code(response) }
+        end
+
+        if response['transactionId'].blank?
+          mark_pending(response)
+          return { success: false, pending: true, error_code: nil }
+        end
+
+        if CARD_SUCCESS_STATUSES.include?(status)
+          { success: true, pending: false, error_code: nil }
+        else
+          # UNKNOWN, "Authorized Incomplete", or any other non-final status.
+          mark_pending(response)
+          { success: false, pending: true, error_code: nil }
+        end
+      end
+
+      # Bank (ACH) result mapping. ValidationCode 1 with successful=true is an
+      # accepted debit: a success that is still pending settlement, with the
+      # AuthorizationId stored for follow-on operations. Any other ValidationCode
+      # is a failure carrying the Payliance message.
+      def bank_outcome(response)
+        if response['ValidationCode'] == BANK_ACCEPTED_VALIDATION_CODE && response['successful'] == true
+          mark_pending(response)
+          { success: true, pending: true, error_code: nil }
+        else
+          { success: false, pending: false, error_code: bank_error_code(response) }
+        end
+      end
+
+      # Surfaces pending=true in the response params (not just the Response#pending
+      # flag) so a caller reading params can see the transaction is unresolved.
+      def mark_pending(response)
+        response['pending'] = true
+      end
+
+      # Partial authorization: expose the requested and captured amounts in params.
+      def add_partial_amounts(response, post)
+        return if response['partialAmount'].nil?
+
+        response['requested_amount'] = post['amount'] || post['CheckAmount']
+        response['captured_amount'] = response['partialAmount']
+      end
+
+      # A pending, recoverable result carrying the transaction reference, built
+      # when ssl_post raises a timeout / connection error.
+      def pending_response(post, exception)
+        reference = post['uniqueRef'] || post['UniqueTranId']
+        params = {
+          'pending' => true,
+          'uniqueRef' => post['uniqueRef'],
+          'UniqueTranId' => post['UniqueTranId'],
+          'message' => exception.message
+        }.compact
+        Response.new(false, exception.message, params, test: test?, authorization: reference, pending: true)
+      end
+
+      def config_error_response(exception)
+        Response.new(
+          false,
+          exception.message,
+          { 'message' => exception.message },
+          test: test?,
+          error_code: STANDARD_ERROR_CODE[:config_error]
         )
       end
 
-      def success_from(action, response, options = {})
-        return verify_success?(response, options) if action.to_s.end_with?('verify')
-
-        response['successful'] == true
+      def response_error_status(exception)
+        exception.response.code.to_s if exception.response.respond_to?(:code)
       end
 
       # card/verify approves only when Payliance reports success with an approving
@@ -330,15 +477,38 @@ module ActiveMerchant # :nodoc:
       end
 
       def message_from(response)
-        response['message'] || response['status']
+        response['message'] || response['Message'] || response['status']
       end
 
       def authorization_from(response)
-        response['transactionId'] || response['uniqueRef']
+        response['transactionId'] || response['AuthorizationId'] || response['uniqueRef']
       end
 
-      def error_code_from(success, response)
-        response['code'] unless success
+      # Maps a card failure to the closest STANDARD_ERROR_CODE, matching first on
+      # the ISO response code (code / networkResponse), then on the message text.
+      # The original Payliance code and message always remain in params.
+      def card_error_code(response)
+        code = (response['code'] || response['networkResponse']).to_s
+        key = ISO_ERROR_CODES[code] || keyword_error_code(message_from(response))
+        STANDARD_ERROR_CODE[key] if key
+      end
+
+      # Maps a bank failure to the closest STANDARD_ERROR_CODE, matching first on
+      # the ACH ValidationCode, then on the message text.
+      def bank_error_code(response)
+        key = ACH_ERROR_CODES[response['ValidationCode'].to_s] || keyword_error_code(message_from(response))
+        STANDARD_ERROR_CODE[key] if key
+      end
+
+      # Message-text fallback for errors Payliance reports without a mapped code.
+      def keyword_error_code(message)
+        text = message.to_s.downcase
+        return :card_declined if text.include?('insufficient funds') || text.include?('do not honor')
+        return :expired_card if text.include?('expired')
+        return :invalid_number if text.include?('invalid card') || text.include?('invalid number')
+        return :processing_error if PROCESSING_ERROR_KEYWORDS.any? { |keyword| text.include?(keyword) }
+
+        nil
       end
     end
   end
