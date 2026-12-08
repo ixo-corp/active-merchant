@@ -108,11 +108,35 @@ module ActiveMerchant # :nodoc:
       }.freeze
 
       # Message-text fragments that map to :processing_error when Payliance reports
-      # an error without a code the tables above recognise.
+      # an error without a code the tables above recognise. A card refund against an
+      # unsettled sale ("...has not been settled") is a transaction-state error the
+      # caller can retry as a void, so it maps here too.
       PROCESSING_ERROR_KEYWORDS = [
         'duplicate', 'processing error', 'invalid request', 'validation',
-        'invalid transaction state', 'not found'
+        'invalid transaction state', 'not found', 'not been settled', 'not settled'
       ].freeze
+
+      # The credential sets a transaction can originate from. Encoded into the
+      # authorization string so void/refund/retrieve reuse the processing key.
+      # IC2 and ICL both encode as 'rcc'.
+      CREDENTIAL_SETS = %w[card1 card2 ach rcc].freeze
+
+      # The character that separates the fields of the authorization string.
+      AUTHORIZATION_DELIMITER = '|'
+
+      # A Payliance card transactionId is a 36-character GUID. Follow-on card
+      # operations address the transaction by transactionId when the stored
+      # reference is a GUID, else by the merchant uniqueRef.
+      GUID_LENGTH = 36
+
+      # echeck/retrieve Status values. 16 is settled (success); 1/8/24 are
+      # failures; 32 is voided; 2/4 are still pending. success? follows the ACH
+      # status only — the NACHA ReturnCode is parsed as additional params and
+      # never changes the status-driven result.
+      ACH_RETRIEVE_SUCCESS_STATUSES = [16].freeze
+      ACH_RETRIEVE_FAILURE_STATUSES = [1, 8, 24].freeze
+      ACH_RETRIEVE_VOIDED_STATUSES = [32].freeze
+      ACH_RETRIEVE_PENDING_STATUSES = [2, 4].freeze
 
       def initialize(options = {})
         requires!(options, :card_secret_key, :ach_secret_key)
@@ -150,7 +174,103 @@ module ActiveMerchant # :nodoc:
         commit('api/v1/card/verify', :card, post, options)
       end
 
+      # Funds (pays out to) a card or a bank account. A card is funded via
+      # card/fund; a bank account is credited via echeck/credit. RCC credit
+      # (options[:sec_code] IC2/ICL) is not supported and is rejected.
+      def credit(money, payment, options = {})
+        return echeck_credit(money, payment, options) if payment.is_a?(Check)
+
+        post = {}
+        add_unique_ref(post, options)
+        add_card(post, payment)
+        add_amount(post, money, options)
+        add_memo(post, options)
+
+        commit('api/v1/card/fund', :card, post, options)
+      end
+
+      # Voids a prior card sale or bank debit. The authorization string carries the
+      # originating credential set, Payliance id and merchant reference, so the
+      # correct endpoint and processing key are reused automatically. A card fund
+      # cannot be voided. A malformed or foreign authorization yields a clear
+      # failure rather than an exception.
+      def void(authorization, options = {})
+        parsed = parse_authorization(authorization)
+        return unparseable_authorization_response unless parsed
+
+        if card_set?(parsed[:set])
+          return failure_response('A card fund cannot be voided') if parsed[:action] == 'fund'
+
+          post = {}
+          add_card_reference(post, parsed)
+          commit('api/v1/card/void', :card, post, key_options_for_set(parsed[:set]))
+        else
+          post = { 'AuthorizationId' => parsed[:payliance_id] }
+          commit('api/v1/echeck/void', :check, post, key_options_for_set(parsed[:set]))
+        end
+      end
+
+      # Refunds a prior card sale or bank debit. Card refunds accept an optional
+      # partial amount and address the transaction by transactionId when the stored
+      # reference is a GUID, else by uniqueRef. ACH refunds are full-amount only and
+      # addressed by AuthorizationId; a card fund cannot be refunded and an ACH
+      # credit is not refundable. A "has not been settled" card-refund response is
+      # reported as a transaction-state error so the caller can retry as a void.
+      def refund(money, authorization, options = {})
+        parsed = parse_authorization(authorization)
+        return unparseable_authorization_response unless parsed
+
+        if card_set?(parsed[:set])
+          return failure_response('A card fund cannot be refunded') if parsed[:action] == 'fund'
+
+          post = {}
+          add_card_reference(post, parsed)
+          post['amount'] = localized_amount(money, options[:currency] || currency(money)) unless money.nil?
+          commit('api/v1/card/refund', :card, post, key_options_for_set(parsed[:set]))
+        else
+          return failure_response('An ACH credit is not refundable') if parsed[:action] == 'credit'
+
+          # ACH refund is full-amount only: no CheckAmount override is sent.
+          post = { 'AuthorizationId' => parsed[:payliance_id] }
+          commit('api/v1/echeck/refund', :check, post, key_options_for_set(parsed[:set]))
+        end
+      end
+
+      # Retrieves the current state of a prior transaction. Card transactions are
+      # retrieved via card/retrieve (by transactionId/uniqueRef); bank transactions
+      # via echeck/retrieve (by AuthorizationId/UniqueTranId), where the ACH Status
+      # drives success? and the NACHA ReturnCode is parsed into params.
+      def retrieve(authorization, options = {})
+        parsed = parse_authorization(authorization)
+        return unparseable_authorization_response unless parsed
+
+        if card_set?(parsed[:set])
+          post = {}
+          add_card_reference(post, parsed)
+          commit('api/v1/card/retrieve', :card, post, key_options_for_set(parsed[:set]))
+        else
+          post = {}
+          post['AuthorizationId'] = parsed[:payliance_id] if parsed[:payliance_id].present?
+          post['UniqueTranId'] = parsed[:merchant_ref] if parsed[:merchant_ref].present?
+          commit('api/v1/echeck/retrieve', :check, post, key_options_for_set(parsed[:set]))
+        end
+      end
+
       private
+
+      # Credits (pays out to) a bank account via echeck/credit. RCC credit is not
+      # supported.
+      def echeck_credit(money, check, options)
+        return failure_response('RCC credit is not supported') if RCC_SEC_CODES.include?(options[:sec_code])
+
+        post = {}
+        add_echeck_core(post, money, check, options)
+        sec_code = sec_code_for(check, options)
+        post['SecCode'] = sec_code
+        add_company_name(post, sec_code, check, options)
+
+        commit('api/v1/echeck/credit', :check, post, options)
+      end
 
       # Builds the Payliance uniqueRef: the caller's order_id truncated to the
       # 20-character cap, or a freshly generated 20-character reference when no
@@ -341,9 +461,10 @@ module ActiveMerchant # :nodoc:
 
       def commit(action, payment_type, post, options = {})
         response = parse(ssl_post(url(action), post_data(post), headers(payment_type, options)))
-        # Echo the uniqueRef we sent so a caller can retrieve the transaction by
-        # the generated reference even when the response omits it.
+        # Echo the merchant references we sent so a caller can retrieve the
+        # transaction by the generated reference even when the response omits it.
         response['uniqueRef'] ||= post['uniqueRef'] if post['uniqueRef']
+        response['UniqueTranId'] ||= post['UniqueTranId'] if post['UniqueTranId']
         add_partial_amounts(response, post)
 
         outcome = outcome_from(action, payment_type, response, options)
@@ -352,7 +473,7 @@ module ActiveMerchant # :nodoc:
           outcome[:success],
           message_from(response),
           response,
-          authorization: authorization_from(response),
+          authorization: build_authorization(action, payment_type, options, response),
           test: test?,
           error_code: outcome[:error_code],
           pending: outcome[:pending],
@@ -375,9 +496,42 @@ module ActiveMerchant # :nodoc:
       # transactionStatus; bank debits map on ValidationCode.
       def outcome_from(action, payment_type, response, options)
         return verify_outcome(response, options) if action.to_s.end_with?('verify')
+        return ach_retrieve_outcome(response) if action.to_s.end_with?('retrieve') && bank_payment?(payment_type)
         return bank_outcome(response) if bank_payment?(payment_type)
 
         card_outcome(response)
+      end
+
+      # echeck/retrieve result mapping. success? follows the ACH Status only: 16 is
+      # a settled success; 2/4 are pending; 32 is voided; everything else (1/8/24
+      # and any other) is a failure. The NACHA ReturnCode is parsed into
+      # params['return_code'] as additional information and never changes success?.
+      def ach_retrieve_outcome(response)
+        interpret_return_code(response)
+        status = response['Status']
+
+        if ACH_RETRIEVE_SUCCESS_STATUSES.include?(status)
+          { success: true, pending: false, error_code: nil }
+        elsif ACH_RETRIEVE_PENDING_STATUSES.include?(status)
+          mark_pending(response)
+          { success: false, pending: true, error_code: nil }
+        elsif ACH_RETRIEVE_VOIDED_STATUSES.include?(status)
+          response['voided'] = true
+          { success: false, pending: false, error_code: nil }
+        elsif ACH_RETRIEVE_FAILURE_STATUSES.include?(status)
+          { success: false, pending: false, error_code: bank_error_code(response) }
+        else
+          # Any other (undocumented) status is treated as a non-recoverable failure.
+          { success: false, pending: false, error_code: bank_error_code(response) }
+        end
+      end
+
+      # Copies the NACHA ReturnCode (e.g. R01, R02) into params['return_code']. R01
+      # is an insufficient-funds late failure, but this is descriptive only — the
+      # status-driven success? is not changed, and no precedence logic is applied.
+      def interpret_return_code(response)
+        return_code = response['ReturnCode']
+        response['return_code'] = return_code if return_code
       end
 
       def verify_outcome(response, options)
@@ -480,8 +634,83 @@ module ActiveMerchant # :nodoc:
         response['message'] || response['Message'] || response['status']
       end
 
-      def authorization_from(response)
-        response['transactionId'] || response['AuthorizationId'] || response['uniqueRef']
+      # Encodes the authorization string: credential set, originating action token,
+      # Payliance id and merchant reference, delimited so void/refund/retrieve can
+      # reuse the processing key and address the transaction. IC2/ICL both encode
+      # the set as 'rcc'. Modelled on the multi-field split_authorization in
+      # forte.rb.
+      def build_authorization(action, payment_type, options, response)
+        [
+          credential_set(payment_type, options),
+          action_token(action),
+          response['transactionId'] || response['AuthorizationId'],
+          response['uniqueRef'] || response['UniqueTranId']
+        ].join(AUTHORIZATION_DELIMITER)
+      end
+
+      # The credential set that owns the transaction, matching select_key's logic:
+      # IC2/ICL -> rcc, card_key 2 -> card2, bank -> ach, else card1.
+      def credential_set(payment_type, options)
+        return 'rcc' if RCC_SEC_CODES.include?(options[:sec_code])
+        return 'card2' if options[:card_key] == 2
+
+        bank_payment?(payment_type) ? 'ach' : 'card1'
+      end
+
+      # The short action token for the authorization string (the last path segment),
+      # e.g. 'api/v1/card/sale' -> 'sale', 'api/v1/echeck/credit' -> 'credit'.
+      def action_token(action)
+        action.to_s.split('/').last
+      end
+
+      # Parses an authorization string back into its fields. Returns nil for a
+      # blank, malformed or foreign authorization (unknown credential set), so the
+      # caller can return a clear failure instead of raising.
+      def parse_authorization(authorization)
+        return nil if authorization.blank?
+
+        set, action, payliance_id, merchant_ref = authorization.to_s.split(AUTHORIZATION_DELIMITER, 4)
+        return nil unless CREDENTIAL_SETS.include?(set)
+
+        { set: set, action: action, payliance_id: payliance_id, merchant_ref: merchant_ref }
+      end
+
+      def card_set?(set)
+        %w[card1 card2].include?(set)
+      end
+
+      # Rebuilds the key-selection options for a stored credential set so commit
+      # picks the same Bearer key the original transaction used.
+      def key_options_for_set(set)
+        case set
+        when 'card2' then { card_key: 2 }
+        when 'rcc' then { sec_code: 'IC2' }
+        else {}
+        end
+      end
+
+      # Addresses a card transaction by transactionId when the stored Payliance id
+      # is a 36-character GUID, else by the merchant uniqueRef.
+      def add_card_reference(post, parsed)
+        if guid?(parsed[:payliance_id])
+          post['transactionId'] = parsed[:payliance_id]
+        else
+          post['uniqueRef'] = parsed[:merchant_ref]
+        end
+      end
+
+      def guid?(value)
+        value.to_s.length == GUID_LENGTH
+      end
+
+      # A clear, non-raising failure response for a malformed or foreign
+      # authorization string.
+      def unparseable_authorization_response
+        failure_response('Unable to parse the supplied authorization')
+      end
+
+      def failure_response(message)
+        Response.new(false, message, { 'message' => message }, test: test?)
       end
 
       # Maps a card failure to the closest STANDARD_ERROR_CODE, matching first on

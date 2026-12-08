@@ -109,7 +109,9 @@ class PaylianceTest < Test::Unit::TestCase
     end.respond_with(successful_card_sale_response)
 
     assert_success response
-    assert_equal 'txn-abc-123', response.authorization
+    # The authorization is the composite encoded string (see S5); it carries the
+    # Payliance transactionId.
+    assert_equal 'card1|sale|txn-abc-123|ORDER-123', response.authorization
   end
 
   def test_card_sale_omits_empty_fields
@@ -513,7 +515,9 @@ class PaylianceTest < Test::Unit::TestCase
 
     assert_success response
     assert_equal true, response.params['pending']
-    assert_equal 'ach-auth-555', response.authorization
+    # The authorization is the composite encoded string (see S5); it carries the
+    # bank AuthorizationId.
+    assert_match(/ach-auth-555/, response.authorization)
   end
 
   def test_bank_non_one_validation_codes_are_failures
@@ -574,6 +578,217 @@ class PaylianceTest < Test::Unit::TestCase
     assert_equal true, response.params['successful']
   end
 
+  # --- S5: credit, void, refund, retrieve, authorization encoding --------------
+
+  def test_credit_card_calls_card_fund
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.credit(@amount, @credit_card, @options)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/card/fund\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal '4242424242424242', body['cardNumber']
+      assert_equal '10.00', body['amount']
+    end.respond_with(successful_card_operation_response)
+
+    assert_success response
+  end
+
+  def test_credit_bank_calls_echeck_credit
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.credit(@amount, check, { order_id: 'CR-1' })
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/echeck/credit\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal '244183602', body['Routing']
+      assert_equal '10.00', body['CheckAmount']
+    end.respond_with(successful_echeck_operation_response)
+
+    assert_success response
+  end
+
+  def test_rcc_credit_is_rejected
+    @gateway.expects(:ssl_post).never
+    %w[IC2 ICL].each do |rcc_code|
+      response = @gateway.credit(@amount, check, { sec_code: rcc_code })
+      assert_failure response
+    end
+  end
+
+  def test_card_void_uses_transaction_id_for_guid
+    auth = "card1|sale|#{guid_reference}|ORDER-9"
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.void(auth)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/card/void\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal guid_reference, body['transactionId']
+      assert_false body.key?('uniqueRef')
+    end.respond_with(successful_card_operation_response)
+  end
+
+  def test_card_void_uses_unique_ref_when_reference_is_not_a_guid
+    auth = 'card1|sale|short-id|ORDER-9'
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.void(auth)
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      assert_equal 'ORDER-9', body['uniqueRef']
+      assert_false body.key?('transactionId')
+    end.respond_with(successful_card_operation_response)
+  end
+
+  def test_card_fund_cannot_be_voided_or_refunded
+    auth = "card1|fund|#{guid_reference}|ORDER-9"
+    @gateway.expects(:ssl_post).never
+    assert_failure @gateway.void(auth)
+    assert_failure @gateway.refund(@amount, auth)
+  end
+
+  def test_echeck_void_by_authorization_id
+    auth = 'ach|debit|ach-auth-9|TRAN-9'
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.void(auth)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/echeck/void\z}, endpoint
+      assert_equal 'ach-auth-9', JSON.parse(data)['AuthorizationId']
+    end.respond_with(successful_echeck_operation_response)
+  end
+
+  def test_card_refund_sends_partial_amount_and_transaction_id
+    auth = "card1|sale|#{guid_reference}|ORDER-9"
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.refund(500, auth)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/card/refund\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal '5.00', body['amount']
+      assert_equal guid_reference, body['transactionId']
+    end.respond_with(successful_card_operation_response)
+  end
+
+  def test_card_refund_not_settled_is_a_state_error
+    auth = "card1|sale|#{guid_reference}|ORDER-9"
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.refund(@amount, auth)
+    end.respond_with(card_response(transaction_status: 'FAILED', message: 'The sale has not been settled'))
+
+    assert_failure response
+    # Reported as a transaction-state error so the caller can retry as a void.
+    assert_equal 'processing_error', response.error_code
+  end
+
+  def test_echeck_refund_full_amount_by_authorization_id
+    auth = 'ach|debit|ach-auth-9|TRAN-9'
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.refund(@amount, auth)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/echeck/refund\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal 'ach-auth-9', body['AuthorizationId']
+      # ACH refund is full-amount only: no CheckAmount override is sent.
+      assert_false body.key?('CheckAmount')
+    end.respond_with(successful_echeck_operation_response)
+  end
+
+  def test_echeck_credit_is_not_refundable
+    auth = 'ach|credit|ach-auth-9|TRAN-9'
+    @gateway.expects(:ssl_post).never
+    assert_failure @gateway.refund(@amount, auth)
+  end
+
+  def test_card_retrieve_by_transaction_id
+    auth = "card1|sale|#{guid_reference}|ORDER-9"
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.retrieve(auth)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/card/retrieve\z}, endpoint
+      assert_equal guid_reference, JSON.parse(data)['transactionId']
+    end.respond_with(successful_card_operation_response)
+  end
+
+  def test_retrieve_and_ach_status_mapping
+    auth = 'ach|debit|ach-auth-9|TRAN-9'
+
+    # Status 16 is a settled success; success? follows the ACH status only, and the
+    # ReturnCode is exposed in params. R01 is descriptive only and does not change
+    # success?.
+    r16 = stub_comms(@gateway, :ssl_post) do
+      @gateway.retrieve(auth)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/echeck/retrieve\z}, endpoint
+      assert_equal 'ach-auth-9', JSON.parse(data)['AuthorizationId']
+    end.respond_with(echeck_retrieve_response(status: 16, return_code: 'R01'))
+    assert_success r16
+    assert_equal 'R01', r16.params['return_code']
+
+    # R02 and all other R-codes keep the NACHA code in params['return_code']; status
+    # 16 stays a success (no precedence between status and ReturnCode).
+    r02 = stub_comms(@gateway, :ssl_post) do
+      @gateway.retrieve(auth)
+    end.respond_with(echeck_retrieve_response(status: 16, return_code: 'R02'))
+    assert_success r02
+    assert_equal 'R02', r02.params['return_code']
+
+    # 1/8/24 are failures.
+    [1, 8, 24].each do |status|
+      response = stub_comms(@gateway, :ssl_post) do
+        @gateway.retrieve(auth)
+      end.respond_with(echeck_retrieve_response(status: status))
+      assert_failure response
+    end
+
+    # 32 is voided.
+    voided = stub_comms(@gateway, :ssl_post) do
+      @gateway.retrieve(auth)
+    end.respond_with(echeck_retrieve_response(status: 32))
+    assert_failure voided
+    assert_equal true, voided.params['voided']
+
+    # 2/4 are pending.
+    [2, 4].each do |status|
+      response = stub_comms(@gateway, :ssl_post) do
+        @gateway.retrieve(auth)
+      end.respond_with(echeck_retrieve_response(status: status))
+      assert_failure response
+      assert_equal true, response.params['pending']
+    end
+  end
+
+  def test_authorization_string_round_trips
+    card_auth = @gateway.send(
+      :build_authorization, 'api/v1/card/sale', :card, { card_key: 2 },
+      { 'transactionId' => guid_reference, 'uniqueRef' => 'REF-1' }
+    )
+    parsed = @gateway.send(:parse_authorization, card_auth)
+    assert_equal 'card2', parsed[:set]
+    assert_equal guid_reference, parsed[:payliance_id]
+    assert_equal 'REF-1', parsed[:merchant_ref]
+
+    # IC2 and ICL both encode as rcc.
+    %w[IC2 ICL].each do |rcc_code|
+      rcc_auth = @gateway.send(
+        :build_authorization, 'api/v1/echeck/debit', :check, { sec_code: rcc_code },
+        { 'AuthorizationId' => 'auth-1', 'UniqueTranId' => 'TRAN-1' }
+      )
+      rcc_parsed = @gateway.send(:parse_authorization, rcc_auth)
+      assert_equal 'rcc', rcc_parsed[:set]
+      assert_equal 'auth-1', rcc_parsed[:payliance_id]
+      assert_equal 'TRAN-1', rcc_parsed[:merchant_ref]
+    end
+  end
+
+  def test_void_with_unparseable_authorization
+    @gateway.expects(:ssl_post).never
+
+    # Blank, delimiter-less and foreign (unknown credential set) authorizations all
+    # return a clear failure rather than raising.
+    assert_failure @gateway.void('')
+    assert_failure @gateway.void('garbage-no-delimiters')
+    assert_failure @gateway.void('foreign|sale|id|ref')
+    assert_failure @gateway.refund(@amount, nil)
+    assert_failure @gateway.retrieve('foreign|debit|id|ref')
+  end
+
   private
 
   def successful_card_sale_response
@@ -585,6 +800,37 @@ class PaylianceTest < Test::Unit::TestCase
       networkResponse: '00',
       message: 'Approved'
     }.to_json
+  end
+
+  # A 36-character GUID used as a card transactionId reference.
+  def guid_reference
+    '11111111-1111-1111-1111-111111111111'
+  end
+
+  def successful_card_operation_response
+    {
+      successful: true,
+      transactionStatus: 'COMPLETED',
+      transactionId: 'txn-op-1',
+      message: 'OK'
+    }.to_json
+  end
+
+  def successful_echeck_operation_response
+    {
+      successful: true,
+      ValidationCode: 1,
+      AuthorizationId: 'ach-auth-op',
+      message: 'OK'
+    }.to_json
+  end
+
+  # Builds an echeck/retrieve response body with the ACH Status and an optional
+  # NACHA ReturnCode.
+  def echeck_retrieve_response(status:, return_code: nil)
+    body = { successful: true, Status: status, AuthorizationId: 'ach-auth-9' }
+    body[:ReturnCode] = return_code if return_code
+    body.to_json
   end
 
   def successful_echeck_debit_response
