@@ -991,6 +991,12 @@ paymill:
   private_key: a9580be4a7b9d0151a3da88c6c935ce0
   public_key: 57313835619696ac361dc591bc973626
 
+payliance:
+  card_secret_key: SOMECREDENTIAL
+  ach_secret_key: ANOTHERCREDENTIAL
+  card_secret_key2: OPTIONALSECONDCARDCREDENTIAL
+  rcc_secret_key: OPTIONALRCCCREDENTIAL
+
 paypal_certificate:
   login: activemerchant-cert-test_api1.example.com
   password: ERDD3JRFU5H5DQXS
