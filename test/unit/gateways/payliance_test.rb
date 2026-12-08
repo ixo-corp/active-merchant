@@ -10,6 +10,9 @@ class PaylianceTest < Test::Unit::TestCase
       card_secret_key2: 'card2-key',
       rcc_secret_key: 'rcc-key'
     )
+    @credit_card = credit_card('4242424242424242', month: 8, year: 2029, verification_value: '123')
+    @amount = 1000
+    @options = { order_id: 'ORDER-123', billing_address: address }
   end
 
   def teardown
@@ -79,5 +82,203 @@ class PaylianceTest < Test::Unit::TestCase
     # Overriding one instance must not change the class default.
     assert_equal 60, PaylianceGateway.open_timeout
     assert_equal 60, PaylianceGateway.read_timeout
+  end
+
+  # --- S2: card purchase and verify -------------------------------------------
+
+  def test_successful_card_sale_body
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, @credit_card, @options)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/card/sale\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal 'ORDER-123', body['uniqueRef']
+      assert_equal '4242424242424242', body['cardNumber']
+      assert_equal '0829', body['expirationDate']
+      assert_equal '123', body['securityCode']
+      assert_equal 'Longbob', body['firstName']
+      assert_equal 'Longsen', body['lastName']
+      assert_equal '10.00', body['amount']
+      # Address fields from the billing address.
+      assert_equal '456 My Street', body['address1']
+      assert_equal 'Ottawa', body['city']
+      assert_equal 'ON', body['state']
+      assert_equal 'K1C2N6', body['zipCode']
+      # Phone is reduced to digits only.
+      assert_equal '5555555555', body['phone']
+    end.respond_with(successful_card_sale_response)
+
+    assert_success response
+    assert_equal 'txn-abc-123', response.authorization
+  end
+
+  def test_card_sale_omits_empty_fields
+    card = credit_card('4242424242424242')
+    card.verification_value = nil
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, card, { order_id: 'ORDER-9' })
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      # No security code sent when the card has none.
+      assert_false body.key?('securityCode')
+      # No address fields sent when there is no billing address.
+      assert_false body.key?('address1')
+      assert_false body.key?('city')
+      assert_false body.key?('zipCode')
+      assert_false body.key?('phone')
+      assert_false body.key?('memo')
+    end.respond_with(successful_card_sale_response)
+  end
+
+  def test_unique_ref_is_truncated_to_twenty_characters
+    long_order = 'A' * 40
+    captured = nil
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, @credit_card, { order_id: long_order })
+    end.check_request do |_endpoint, data, _headers|
+      captured = JSON.parse(data)['uniqueRef']
+      assert_equal 20, captured.length
+      assert_equal 'A' * 20, captured
+    end.respond_with(successful_card_sale_response)
+  end
+
+  def test_unique_ref_is_generated_when_no_order_id
+    captured = nil
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, @credit_card, {})
+    end.check_request do |_endpoint, data, _headers|
+      captured = JSON.parse(data)['uniqueRef']
+      assert_not_nil captured
+      assert captured.length <= 20
+    end.respond_with(response_without_unique_ref)
+
+    # The generated reference is echoed back into the response params.
+    assert_equal captured, response.params['uniqueRef']
+  end
+
+  def test_card_sale_option_passthrough
+    options = @options.merge(
+      first_payment: true,
+      payment_series: 'RECURRING',
+      partial: true,
+      transaction_type: 'MIT',
+      network_id: 'NID-77',
+      recurring_type: 'Scheduled',
+      soft_descriptor: 'IXO*GIGGLE',
+      convenience_fee: '1.50',
+      memo: 'invoice 42'
+    )
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.purchase(@amount, @credit_card, options)
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      assert_equal true, body['firstPayment']
+      assert_equal 'RECURRING', body['paymentSeries']
+      assert_equal true, body['partial']
+      assert_equal 'MIT', body['transactionType']
+      assert_equal 'NID-77', body['networkId']
+      assert_equal 'Scheduled', body['recurringType']
+      assert_equal 'IXO*GIGGLE', body['softDescriptor']
+      assert_equal '1.50', body['convenienceFee']
+      assert_equal 'invoice 42', body['memo']
+    end.respond_with(successful_card_sale_response)
+  end
+
+  def test_successful_verify_body_and_result
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.verify(@credit_card, @options)
+    end.check_request do |endpoint, data, _headers|
+      assert_match %r{/api/v1/card/verify\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal '4242424242424242', body['cardNumber']
+      assert_equal '0829', body['expirationDate']
+      assert_equal 'Longbob', body['firstName']
+      assert_equal 'Longsen', body['lastName']
+      assert_equal 'K1C2N6', body['zipCode']
+      assert_equal '123', body['securityCode']
+    end.respond_with(successful_verify_response)
+
+    assert_success response
+    # Verify params carry the informational fields.
+    assert_equal 'Debit', response.params['verifyType']
+    assert_equal 'Enabled', response.params['verifySale']
+    assert_equal 'Enabled', response.params['verifyFund']
+  end
+
+  def test_verify_passes_optional_acct_name_match
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.verify(@credit_card, @options.merge(acct_name_match: 'Longbob Longsen'))
+    end.check_request do |_endpoint, data, _headers|
+      assert_equal 'Longbob Longsen', JSON.parse(data)['acctNameMatch']
+    end.respond_with(successful_verify_response)
+  end
+
+  def test_verify_requires_zip_code
+    assert_raises(ArgumentError) { @gateway.verify(@credit_card, {}) }
+  end
+
+  def test_verify_succeeds_on_network_response_85
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.verify(@credit_card, @options)
+    end.respond_with(successful_verify_response(network_response: '85'))
+
+    assert_success response
+  end
+
+  def test_verify_rejects_credit_card_when_requested
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.verify(@credit_card, @options.merge(reject_credit_cards: true))
+    end.respond_with(successful_verify_response(verify_type: 'Credit'))
+
+    assert_failure response
+  end
+
+  def test_verify_fails_when_sale_or_fund_not_enabled
+    sale_disabled = stub_comms(@gateway, :ssl_post) do
+      @gateway.verify(@credit_card, @options)
+    end.respond_with(successful_verify_response(verify_sale: 'Not Enabled'))
+    assert_failure sale_disabled
+
+    fund_disabled = stub_comms(@gateway, :ssl_post) do
+      @gateway.verify(@credit_card, @options)
+    end.respond_with(successful_verify_response(verify_fund: 'Not Enabled'))
+    assert_failure fund_disabled
+  end
+
+  private
+
+  def successful_card_sale_response
+    {
+      successful: true,
+      transactionStatus: 'COMPLETED',
+      transactionId: 'txn-abc-123',
+      uniqueRef: 'ORDER-123',
+      networkResponse: '00',
+      message: 'Approved'
+    }.to_json
+  end
+
+  def response_without_unique_ref
+    {
+      successful: true,
+      transactionStatus: 'COMPLETED',
+      transactionId: 'txn-xyz-999',
+      message: 'Approved'
+    }.to_json
+  end
+
+  def successful_verify_response(network_response: '00', verify_type: 'Debit', verify_sale: 'Enabled', verify_fund: 'Enabled')
+    {
+      successful: true,
+      networkResponse: network_response,
+      issuer: 'Test Bank',
+      verifyType: verify_type,
+      verifySale: verify_sale,
+      verifyFund: verify_fund,
+      category: 'Consumer',
+      country: 'US',
+      acctNameMatch: 'Match',
+      message: 'Verified'
+    }.to_json
   end
 end
