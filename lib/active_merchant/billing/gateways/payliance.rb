@@ -138,6 +138,10 @@ module ActiveMerchant # :nodoc:
       ACH_RETRIEVE_VOIDED_STATUSES = [32].freeze
       ACH_RETRIEVE_PENDING_STATUSES = [2, 4].freeze
 
+      # Gateway-level reporting windows must span less than 24 hours. A window of
+      # 24 hours or longer is rejected before any HTTP call.
+      REPORT_WINDOW_LIMIT_SECONDS = 24 * 60 * 60
+
       def initialize(options = {})
         requires!(options, :card_secret_key, :ach_secret_key)
         @card_secret_key = options[:card_secret_key]
@@ -254,6 +258,58 @@ module ActiveMerchant # :nodoc:
           post['UniqueTranId'] = parsed[:merchant_ref] if parsed[:merchant_ref].present?
           commit('api/v1/echeck/retrieve', :check, post, key_options_for_set(parsed[:set]))
         end
+      end
+
+      # Gateway-level reporting: queries card chargebacks over a window shorter than
+      # 24 hours. Paging is driven by options[:page_id] (sent as pageId). The raw
+      # rows are returned unmodified. A window of 24 hours or longer raises
+      # ArgumentError.
+      def query_chargebacks(start_time, end_time, options = {})
+        validate_report_window!(start_time, end_time)
+
+        post = {
+          'startTime' => format_report_time(start_time),
+          'endTime' => format_report_time(end_time)
+        }
+        post['pageId'] = options[:page_id] if options[:page_id]
+
+        commit_report('api/v1/card/querychargebacks', :card, post, options)
+      end
+
+      # Gateway-level reporting: queries ACH returns over a window shorter than 24
+      # hours. The first call (no options[:page_id]) opts into paged results with
+      # Paging PAGED; subsequent calls address a page with PageId. The raw rows are
+      # returned unmodified — no NACHA R-code mapping is applied here (that belongs
+      # to echeck/retrieve). A window of 24 hours or longer raises ArgumentError.
+      def query_returns(start_time, end_time, options = {})
+        validate_report_window!(start_time, end_time)
+
+        post = {
+          'StartTime' => format_report_time(start_time),
+          'EndTime' => format_report_time(end_time)
+        }
+        if options[:page_id]
+          post['PageId'] = options[:page_id]
+        else
+          post['Paging'] = 'PAGED'
+        end
+
+        commit_report('api/v1/echeck/queryreturns', :check, post, options)
+      end
+
+      def supports_scrubbing?
+        true
+      end
+
+      # Removes the Bearer secret key, the raw PAN, the CVV and the bank routing and
+      # account numbers from a transcript. PCI-scope data must never be persisted.
+      def scrub(transcript)
+        transcript.
+          gsub(/(Authorization: Bearer )[^\\\s]+/, '\1[REDACTED]').
+          gsub(/(\\\"cardNumber\\\":\\\")\d+/, '\1[REDACTED]').
+          gsub(/(\\\"securityCode\\\":\\\")\d+/, '\1[REDACTED]').
+          gsub(/(\\\"Routing\\\":\\\")\d+/, '\1[REDACTED]').
+          gsub(/(\\\"AccountNumber\\\":\\\")\d+/, '\1[REDACTED]')
       end
 
       private
@@ -457,6 +513,32 @@ module ActiveMerchant # :nodoc:
 
       def post_data(post)
         post.to_json
+      end
+
+      # Rejects a reporting window of 24 hours or longer before any HTTP call,
+      # consistent with the requires! -> ArgumentError convention in gateway.rb.
+      def validate_report_window!(start_time, end_time)
+        window = (end_time - start_time).to_f.abs
+        raise ArgumentError, 'Reporting window must be shorter than 24 hours' if window >= REPORT_WINDOW_LIMIT_SECONDS
+      end
+
+      # Formats a reporting window bound as an ISO-8601 timestamp when possible.
+      def format_report_time(time)
+        time.respond_to?(:iso8601) ? time.iso8601 : time.to_s
+      end
+
+      # Commits a reporting request. Unlike commit, the parsed response rows are
+      # returned verbatim: no reference echoing, outcome mapping or R-code
+      # interpretation is applied.
+      def commit_report(action, payment_type, post, options = {})
+        response = parse(ssl_post(url(action), post_data(post), headers(payment_type, options)))
+
+        Response.new(
+          response['successful'] != false,
+          message_from(response),
+          response,
+          test: test?
+        )
       end
 
       def commit(action, payment_type, post, options = {})

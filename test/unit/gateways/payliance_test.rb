@@ -789,7 +789,137 @@ class PaylianceTest < Test::Unit::TestCase
     assert_failure @gateway.retrieve('foreign|debit|id|ref')
   end
 
+  # --- S6: gateway-level reporting and scrubbing -------------------------------
+
+  def test_query_chargebacks_endpoint_and_window
+    start_time = Time.utc(2026, 12, 7, 0, 0, 0)
+    end_time = Time.utc(2026, 12, 7, 23, 0, 0)
+
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.query_chargebacks(start_time, end_time)
+    end.check_request do |endpoint, data, headers|
+      assert_match %r{/api/v1/card/querychargebacks\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal '2026-12-07T00:00:00Z', body['startTime']
+      assert_equal '2026-12-07T23:00:00Z', body['endTime']
+      # The card location Bearer key authenticates the call.
+      assert_equal 'Bearer card1-key', headers['Authorization']
+    end.respond_with(chargebacks_response)
+
+    assert_success response
+    # Rows are returned unmodified.
+    assert_equal 2, response.params['rows'].length
+    assert_equal 'CB-1', response.params['rows'].first['chargebackId']
+  end
+
+  def test_query_chargebacks_paging
+    start_time = Time.utc(2026, 12, 7, 0, 0, 0)
+    end_time = Time.utc(2026, 12, 7, 1, 0, 0)
+
+    stub_comms(@gateway, :ssl_post) do
+      @gateway.query_chargebacks(start_time, end_time, { page_id: 'PAGE-2' })
+    end.check_request do |_endpoint, data, _headers|
+      assert_equal 'PAGE-2', JSON.parse(data)['pageId']
+    end.respond_with(chargebacks_response)
+  end
+
+  def test_query_returns_endpoint_and_first_call_is_paged
+    start_time = Time.utc(2026, 12, 7, 0, 0, 0)
+    end_time = Time.utc(2026, 12, 7, 23, 0, 0)
+
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.query_returns(start_time, end_time)
+    end.check_request do |endpoint, data, headers|
+      assert_match %r{/api/v1/echeck/queryreturns\z}, endpoint
+      body = JSON.parse(data)
+      assert_equal '2026-12-07T00:00:00Z', body['StartTime']
+      assert_equal '2026-12-07T23:00:00Z', body['EndTime']
+      # First ACH call opts into paged results.
+      assert_equal 'PAGED', body['Paging']
+      assert_false body.key?('PageId')
+      # The ACH location Bearer key authenticates the call.
+      assert_equal 'Bearer ach-key', headers['Authorization']
+    end.respond_with(returns_response)
+
+    assert_success response
+  end
+
+  def test_query_returns_paging_and_rows_unmodified
+    start_time = Time.utc(2026, 12, 7, 0, 0, 0)
+    end_time = Time.utc(2026, 12, 7, 1, 0, 0)
+
+    response = stub_comms(@gateway, :ssl_post) do
+      @gateway.query_returns(start_time, end_time, { page_id: 'PAGE-3' })
+    end.check_request do |_endpoint, data, _headers|
+      body = JSON.parse(data)
+      assert_equal 'PAGE-3', body['PageId']
+      assert_false body.key?('Paging')
+    end.respond_with(returns_response)
+
+    # Rows are returned unmodified: the NACHA ReturnCode stays on the row and no
+    # R-code mapping (no top-level return_code) is applied to reporting rows.
+    rows = response.params['rows']
+    assert_equal 'R01', rows.first['ReturnCode']
+    assert_equal 'R02', rows.last['ReturnCode']
+    assert_nil response.params['return_code']
+  end
+
+  def test_reporting_window_of_24_hours_or_longer_raises
+    start_time = Time.utc(2026, 12, 7, 0, 0, 0)
+    end_time = start_time + (24 * 60 * 60)
+
+    @gateway.expects(:ssl_post).never
+    assert_raises(ArgumentError) { @gateway.query_chargebacks(start_time, end_time) }
+    assert_raises(ArgumentError) { @gateway.query_returns(start_time, end_time) }
+  end
+
+  def test_transcript_scrubbing
+    assert @gateway.supports_scrubbing?
+    assert_equal post_scrubbed, @gateway.scrub(pre_scrubbed)
+
+    scrubbed = @gateway.scrub(pre_scrubbed)
+    # No sensitive value survives the scrub.
+    assert_false scrubbed.include?('ach-secret-key-123')
+    assert_false scrubbed.include?('4242424242424242')
+    assert_false scrubbed.include?('244183602')
+    assert_false scrubbed.include?('15378535')
+    assert_false scrubbed.include?('"securityCode\\":\\"123')
+  end
+
   private
+
+  def chargebacks_response
+    {
+      successful: true,
+      rows: [
+        { chargebackId: 'CB-1', amount: '10.00', reasonCode: '4853' },
+        { chargebackId: 'CB-2', amount: '25.00', reasonCode: '4855' }
+      ]
+    }.to_json
+  end
+
+  def returns_response
+    {
+      successful: true,
+      rows: [
+        { AuthorizationId: 'ach-auth-1', ReturnCode: 'R01' },
+        { AuthorizationId: 'ach-auth-2', ReturnCode: 'R02' }
+      ]
+    }.to_json
+  end
+
+  def pre_scrubbed
+    <<~TRANSCRIPT
+      opening connection to staging.api.payliance.com:443...\nopened\nstarting SSL for staging.api.payliance.com:443...\nSSL established\n<- "POST /api/v1/echeck/debit HTTP/1.1\\r\\nContent-Type: application/json\\r\\nAuthorization: Bearer ach-secret-key-123\\r\\n\\r\\n"\n<- "{\\"UniqueTranId\\":\\"TRAN-1\\",\\"Routing\\":\\"244183602\\",\\"AccountNumber\\":\\"15378535\\",\\"cardNumber\\":\\"4242424242424242\\",\\"securityCode\\":\\"123\\"}"\n-> "HTTP/1.1 200 OK\\r\\n"\n
+    TRANSCRIPT
+  end
+
+  def post_scrubbed
+    <<~TRANSCRIPT
+      opening connection to staging.api.payliance.com:443...\nopened\nstarting SSL for staging.api.payliance.com:443...\nSSL established\n<- "POST /api/v1/echeck/debit HTTP/1.1\\r\\nContent-Type: application/json\\r\\nAuthorization: Bearer [REDACTED]\\r\\n\\r\\n"\n<- "{\\"UniqueTranId\\":\\"TRAN-1\\",\\"Routing\\":\\"[REDACTED]\\",\\"AccountNumber\\":\\"[REDACTED]\\",\\"cardNumber\\":\\"[REDACTED]\\",\\"securityCode\\":\\"[REDACTED]\\"}"\n-> "HTTP/1.1 200 OK\\r\\n"\n
+    TRANSCRIPT
+  end
+
 
   def successful_card_sale_response
     {
