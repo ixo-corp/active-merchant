@@ -883,6 +883,24 @@ class AirwallexTest < Test::Unit::TestCase
     assert_equal 'cst_registered', response.params['payment_consent_id']
   end
 
+  def test_register_exposes_payment_method_transaction_id_without_the_deprecated_field
+    initial_intent = {
+      id: 'int_initial',
+      status: 'SUCCEEDED',
+      latest_payment_attempt: { payment_intent_id: 'int_initial', status: 'AUTHORIZED', payment_method_transaction_id: '4012580190096' }
+    }.to_json
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/customers/create}), anything, anything).returns(successful_customer_response)
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents/create}), anything, anything).returns(successful_consent_response)
+    @gateway.expects(:ssl_post).with(regexp_matches(%r{/pa/payment_consents/cst_registered/verify}), anything, anything).returns(successful_consent_verify_response)
+    @gateway.expects(:ssl_get).with(regexp_matches(%r{/pa/payment_intents/int_initial$}), anything).returns(initial_intent)
+
+    response = @gateway.authorize(0, @credit_card, @options)
+
+    assert_success response
+    assert_equal '4012580190096', response.params.dig('latest_payment_attempt', 'payment_method_transaction_id')
+    assert_nil response.params.dig('latest_payment_attempt', 'provider_transaction_id')
+  end
+
   def test_zero_amount_purchase_registers_card_through_payment_consents
     expect_registration_calls
 
