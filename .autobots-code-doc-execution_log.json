@@ -91,15 +91,38 @@
       "secret_scan_passed": true,
       "secret_scan_findings": [],
       "timestamp": "2026-12-08T12:17:09.699000+00:00"
+    },
+    "test/remote/gateways/remote_airwallex_test.rb": {
+      "status": "completed",
+      "hash_before": "2328d2c32409",
+      "hash_after": "ff03da03cc40",
+      "lines_before": 482,
+      "lines_after": 625,
+      "lines_added": 143,
+      "chunks": 1,
+      "repaired_comment_lines": [],
+      "chunk_token_budget_used": 11000,
+      "complexity": "High",
+      "ai_modifiable": true,
+      "ai_modifiable_reason": "Remote integration test suite (>500 lines, >20 test methods) exercising AirwallexGateway. No hard-blocker patterns in this file: it calls the gateway's public API (purchase/authorize/capture/refund/void), uses ActiveMerchant test helpers (credit_card, fixtures, assert_scrubbed), and asserts response params. No raw crypto primitives, no manual tokenization, no direct payment-processor wire calls \u2014 the 3DS base64 strings and card numbers are static test data, not crypto operations. Safe to modify; note: tests are non-deterministic and coupled to Airwallex sandbox state, and some share-mutate @stored_credential hashes relying on setup for reset. Documented a file type not listed in the instructions (.rb) (e.g. remote_airwallex_test.rb); confirm it should be documented and add a verdict to Appendix A (#501).",
+      "needs_human_review": true,
+      "analysis_degraded": false,
+      "analysis_degraded_reason": "",
+      "analysis_tool_calls": 2,
+      "analysis_reads_failed": 0,
+      "secret_scan_run": true,
+      "secret_scan_passed": true,
+      "secret_scan_findings": [],
+      "timestamp": "2026-12-08T12:19:17.688906+00:00"
     }
   },
-  "last_updated": "2026-12-08T12:17:09.730252+00:00",
+  "last_updated": "2026-12-08T12:19:17.720177+00:00",
   "run_count": 1,
   "scope": {
     "sub_app_path": "."
   },
   "cost_ledger": {
-    "total_cost_usd": 8.444727,
+    "total_cost_usd": 8.959469,
     "soft_warned": false,
     "chunks": 1,
     "prior_runs_usd": 0.0,
