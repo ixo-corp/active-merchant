@@ -3,7 +3,7 @@
 # AI-Modifiable: Yes
 
 == HEAD
-* Payliance: Add PaylianceGateway adapter for card, ACH and RCC traffic (purchase, verify, credit, void, refund, retrieve, reporting and scrubbing) [kkurapatiAtIXOPAY]
+* Payliance: Add PaylianceGateway adapter for card, ACH and RCC traffic (purchase, verify, credit, void, refund, retrieve, reporting and scrubbing) [dschexnayder-ixo]
 * Airwallex: Add Level 2/Level 3 enhanced scheme data [dschexnayder-ixo]
 * Airwallex: Add American Express to supported card types [dschexnayder-ixo]
 * Airwallex: Send zero-decimal currency amounts (e.g. JPY) without fractions [dschexnayder-ixo]

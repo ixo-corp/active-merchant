@@ -535,7 +535,7 @@ class PaylianceTest < Test::Unit::TestCase
     }.each do |code, message|
       response = stub_comms(@gateway, :ssl_post) do
         @gateway.purchase(@amount, check, { order_id: 'ACH-F' })
-      end.respond_with(bank_response(validation_code: code, message: message))
+      end.respond_with(bank_response(validation_code: code, message:))
 
       assert_failure response
       assert_equal 'processing_error', response.error_code
@@ -740,7 +740,7 @@ class PaylianceTest < Test::Unit::TestCase
     [1, 8, 24].each do |status|
       response = stub_comms(@gateway, :ssl_post) do
         @gateway.retrieve(auth)
-      end.respond_with(echeck_retrieve_response(status: status))
+      end.respond_with(echeck_retrieve_response(status:))
       assert_failure response
     end
 
@@ -755,7 +755,7 @@ class PaylianceTest < Test::Unit::TestCase
     [2, 4].each do |status|
       response = stub_comms(@gateway, :ssl_post) do
         @gateway.retrieve(auth)
-      end.respond_with(echeck_retrieve_response(status: status))
+      end.respond_with(echeck_retrieve_response(status:))
       assert_failure response
       assert_equal true, response.params['pending']
     end
@@ -927,7 +927,6 @@ class PaylianceTest < Test::Unit::TestCase
     TRANSCRIPT
   end
 
-
   def successful_card_sale_response
     {
       successful: true,
@@ -996,20 +995,19 @@ class PaylianceTest < Test::Unit::TestCase
   end
 
   # Builds a Giggle-staging-style card response body.
-  def card_response(transaction_status:, transaction_id: 'txn-default', successful: nil,
-                    message: nil, code: nil, partial_amount: nil, extra: {})
+  def card_response(transaction_status:, transaction_id: 'txn-default', successful: nil, extra: {}, **fields)
     body = { transactionStatus: transaction_status }
     body[:transactionId] = transaction_id unless transaction_id.nil?
     body[:successful] = successful unless successful.nil?
-    body[:message] = message unless message.nil?
-    body[:code] = code unless code.nil?
-    body[:partialAmount] = partial_amount unless partial_amount.nil?
+    body[:message] = fields[:message] unless fields[:message].nil?
+    body[:code] = fields[:code] unless fields[:code].nil?
+    body[:partialAmount] = fields[:partial_amount] unless fields[:partial_amount].nil?
     body.merge(extra).to_json
   end
 
   # Builds a bank (ACH) debit response body.
   def bank_response(validation_code:, message: nil, successful: false)
-    body = { ValidationCode: validation_code, successful: successful }
+    body = { ValidationCode: validation_code, successful: }
     body[:message] = message unless message.nil?
     body.to_json
   end

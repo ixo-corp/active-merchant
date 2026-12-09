@@ -248,12 +248,11 @@ module ActiveMerchant # :nodoc:
         parsed = parse_authorization(authorization)
         return unparseable_authorization_response unless parsed
 
+        post = {}
         if card_set?(parsed[:set])
-          post = {}
           add_card_reference(post, parsed)
           commit('api/v1/card/retrieve', :card, post, key_options_for_set(parsed[:set]))
         else
-          post = {}
           post['AuthorizationId'] = parsed[:payliance_id] if parsed[:payliance_id].present?
           post['UniqueTranId'] = parsed[:merchant_ref] if parsed[:merchant_ref].present?
           commit('api/v1/echeck/retrieve', :check, post, key_options_for_set(parsed[:set]))
@@ -628,9 +627,7 @@ module ActiveMerchant # :nodoc:
       def card_outcome(response)
         status = response['transactionStatus'].to_s
 
-        if CARD_FAILURE_STATUSES.include?(status)
-          return { success: false, pending: false, error_code: card_error_code(response) }
-        end
+        return { success: false, pending: false, error_code: card_error_code(response) } if CARD_FAILURE_STATUSES.include?(status)
 
         if response['transactionId'].blank?
           mark_pending(response)
@@ -755,7 +752,7 @@ module ActiveMerchant # :nodoc:
         set, action, payliance_id, merchant_ref = authorization.to_s.split(AUTHORIZATION_DELIMITER, 4)
         return nil unless CREDENTIAL_SETS.include?(set)
 
-        { set: set, action: action, payliance_id: payliance_id, merchant_ref: merchant_ref }
+        { set:, action:, payliance_id:, merchant_ref: }
       end
 
       def card_set?(set)
